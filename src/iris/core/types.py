@@ -12,6 +12,8 @@ from numpy.typing import NDArray
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from iris.core.errors import ExpectationFailedError
+
 MouseButton = Literal["left", "right", "middle"]
 GroundingSource = Literal["model", "cache", "direct"]
 ActionKind = Literal[
@@ -293,6 +295,24 @@ class ActionResult(BaseModel):
     details: dict[str, Any] = Field(default_factory=dict)
     error: str | None = None
 
+    def expect_succeeded(self, message: str | None = None) -> ActionResult:
+        """Assert that this action succeeded; raise `ExpectationFailedError` otherwise."""
+        if not self.succeeded:
+            detail = message or f"Action `{self.kind}` on {self.target!r} failed: {self.error}"
+            raise ExpectationFailedError(detail)
+        return self
+
+    def expect_changed(self, message: str | None = None) -> ActionResult:
+        """Assert that this action caused a visible screen change."""
+        if self.screen_changed is not True:
+            detail = (
+                message
+                or f"Expected screen change after `{self.kind}` on {self.target!r}, "
+                f"got screen_changed={self.screen_changed!r}."
+            )
+            raise ExpectationFailedError(detail)
+        return self
+
 
 class StepRecord(BaseModel):
     """Historical record of one step executed by a stateful Agent."""
@@ -320,6 +340,13 @@ class TaskResult(BaseModel):
     steps: list[StepRecord] = Field(default_factory=list)
     total_latency_ms: float = Field(default=0.0, ge=0.0)
     total_usage: TokenUsage = Field(default_factory=TokenUsage)
+
+    def expect_succeeded(self, message: str | None = None) -> TaskResult:
+        """Assert that this `act()` task succeeded; raise `ExpectationFailedError` otherwise."""
+        if not self.succeeded:
+            detail = message or f"Task {self.goal!r} failed: {self.summary}"
+            raise ExpectationFailedError(detail)
+        return self
 
 
 class SourceLine(BaseModel):

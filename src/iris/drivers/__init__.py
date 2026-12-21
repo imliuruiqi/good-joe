@@ -18,6 +18,7 @@ from iris.drivers.android import (
     resolve_android_keycode,
 )
 from iris.drivers.base import assert_not_in_fail_safe_corner
+from iris.drivers.process import close_process, focus_window, is_process_running, launch_app
 from iris.drivers.windows import WindowsDriver, resolve_virtual_key
 
 
@@ -52,9 +53,13 @@ __all__ = [
     "AndroidDriver",
     "WindowsDriver",
     "assert_not_in_fail_safe_corner",
+    "close_process",
     "create_default_driver",
     "create_driver",
     "escape_adb_input_text",
+    "focus_window",
+    "is_process_running",
+    "launch_app",
     "list_adb_devices",
     "parse_adb_devices",
     "parse_wm_density",

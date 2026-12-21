@@ -473,6 +473,10 @@ def act(
         ),
     ] = True,
     max_steps: Annotated[int, typer.Option("--max-steps", help="Maximum autonomous steps.")] = 15,
+    expect: Annotated[
+        str | None,
+        typer.Option("--expect", help="Post-act visual condition that must be true after finish."),
+    ] = None,
     dry_run: DryRunOpt = False,
     cache_dir: CacheDirOpt = None,
     trace_dir: TraceDirOpt = None,
@@ -496,7 +500,7 @@ def act(
                 require_vision=True,
             )
         )
-        result = agent.act(goal, max_steps=max_steps, dry_run=dry_run)
+        result = agent.act(goal, max_steps=max_steps, dry_run=dry_run, expect=expect)
         typer.echo(result.model_dump_json())
         if not result.succeeded:
             raise typer.Exit(code=1)

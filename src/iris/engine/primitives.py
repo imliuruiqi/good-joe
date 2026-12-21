@@ -289,7 +289,7 @@ class AsyncPrimitives:
             diff_ratio: float | None = None
             if verify_change and not is_dry_run:
                 after = await self._driver.screenshot()
-                diff = compare_screenshots(before, after)
+                diff = compare_screenshots(before, after, focus_point=located.point)
                 screen_changed = diff.changed
                 diff_ratio = diff.changed_ratio
                 await self.invalidate_cached_if_stale(
@@ -701,6 +701,67 @@ class AsyncPrimitives:
                 target=chord_str,
                 latency_ms=elapsed_ms,
                 details={"keys": chord, **({"dry_run": True} if is_dry_run else {})},
+            )
+
+    async def hold_key(
+        self,
+        key: str,
+        duration_s: float = 0.5,
+        *,
+        dry_run: bool | None = None,
+        record_trace: bool = True,
+    ) -> ActionResult:
+        """Press and hold a single key for `duration_s` seconds (games / long-press)."""
+        is_dry_run = self._is_dry_run(dry_run)
+        clean_key = key.strip()
+        with call_scope(
+            "iris.hold_key",
+            call_args={"key": clean_key, "duration_s": duration_s},
+        ) as call_ctx:
+            start_t = time.perf_counter()
+            step = self._next_step() if record_trace else 0
+            await self._confirm_or_raise(
+                "press",
+                clean_key,
+                {"key": clean_key, "duration_s": duration_s, "dry_run": is_dry_run},
+            )
+            if not is_dry_run:
+                hold_fn = getattr(self._driver, "hold_key", None)
+                if callable(hold_fn):
+                    await hold_fn(clean_key, duration_s)
+                else:
+                    await self._driver.press([clean_key])
+            elapsed_ms = (time.perf_counter() - start_t) * 1000.0
+            if record_trace:
+                await self._tracer.record(
+                    TraceEvent(
+                        step=step,
+                        kind="press",
+                        invocation_id=call_ctx.invocation_id,
+                        api=call_ctx.api,
+                        goal=call_ctx.goal,
+                        action_args={"key": clean_key, "duration_s": duration_s},
+                        source=call_ctx.source,
+                        target=clean_key,
+                        succeeded=True,
+                        latency_ms=elapsed_ms,
+                        metadata={
+                            "key": clean_key,
+                            "duration_s": duration_s,
+                            **({"dry_run": True} if is_dry_run else {}),
+                        },
+                    )
+                )
+            return ActionResult(
+                kind="press",
+                succeeded=True,
+                target=clean_key,
+                latency_ms=elapsed_ms,
+                details={
+                    "key": clean_key,
+                    "duration_s": duration_s,
+                    **({"dry_run": True} if is_dry_run else {}),
+                },
             )
 
     async def wait(self, seconds: float, *, record_trace: bool = True) -> ActionResult:

@@ -85,7 +85,12 @@ def build_primitives(
         resolved_grounder = CachingGrounder(resolved_grounder, resolved_cache)
 
     resolved_vision: VisionProvider | None = (
-        PydanticAIVisionProvider(vision) if isinstance(vision, (str, Model)) else vision
+        PydanticAIVisionProvider(
+            vision,
+            thinking_budget=resolved_config.vision_thinking_budget,
+        )
+        if isinstance(vision, (str, Model))
+        else vision
     )
     resolved_tracer: Tracer | None = (
         LocalArtifactTracer(tracer) if isinstance(tracer, (str, Path)) else tracer
@@ -217,6 +222,9 @@ class _SyncEngineBase[TEngine: (AsyncPrimitives, AsyncAgent)]:
     def press(self, keys: str | Sequence[str]) -> ActionResult:
         return run_sync(self._async.press(keys))
 
+    def hold_key(self, key: str, duration_s: float = 0.5) -> ActionResult:
+        return run_sync(self._async.hold_key(key, duration_s))
+
     def wait(self, seconds: float) -> ActionResult:
         return run_sync(self._async.wait(seconds))
 
@@ -324,6 +332,7 @@ class Agent(_SyncEngineBase[AsyncAgent]):
         max_consecutive_failures: int = 3,
         raise_on_max_steps: bool = False,
         dry_run: bool | None = None,
+        expect: str | None = None,
     ) -> TaskResult:
         return run_sync(
             self._async.act(
@@ -332,6 +341,7 @@ class Agent(_SyncEngineBase[AsyncAgent]):
                 max_consecutive_failures=max_consecutive_failures,
                 raise_on_max_steps=raise_on_max_steps,
                 dry_run=dry_run,
+                expect=expect,
             )
         )
 
@@ -456,6 +466,10 @@ def press(keys: str | Sequence[str]) -> ActionResult:
     return get_default_session().press(keys)
 
 
+def hold_key(key: str, duration_s: float = 0.5) -> ActionResult:
+    return get_default_session().hold_key(key, duration_s)
+
+
 def wait(seconds: float) -> ActionResult:
     return get_default_session().wait(seconds)
 
@@ -488,6 +502,7 @@ def act(
     max_consecutive_failures: int = 3,
     raise_on_max_steps: bool = False,
     dry_run: bool | None = None,
+    expect: str | None = None,
 ) -> TaskResult:
     """Run a fresh stateless `act()` task using the default configured session components."""
     session = get_default_session().async_engine
@@ -505,5 +520,6 @@ def act(
             max_consecutive_failures=max_consecutive_failures,
             raise_on_max_steps=raise_on_max_steps,
             dry_run=dry_run,
+            expect=expect,
         )
     )

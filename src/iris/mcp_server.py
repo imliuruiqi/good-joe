@@ -19,7 +19,14 @@ from pydantic import BaseModel, create_model
 from iris.core.config import DriverKind, GrounderKind, IrisConfig, OpenAIGrounderPreset
 from iris.core.geometry import normalized_to_display_pixel
 from iris.core.types import MouseButton, NormalizedPoint
-from iris.drivers import AndroidDriver, list_adb_devices
+from iris.drivers import (
+    AndroidDriver,
+    close_process,
+    focus_window,
+    is_process_running,
+    launch_app,
+    list_adb_devices,
+)
 from iris.engine.agent import AsyncAgent
 from iris.engine.primitives import AsyncPrimitives
 from iris.engine.sync import build_primitives
@@ -288,6 +295,58 @@ def create_mcp_server(
         return res.model_dump(mode="json")
 
     @server.tool(
+        name="iris_hold_key",
+        description=(
+            "Press and hold a single key for `duration_s` seconds (useful for game movement, "
+            "charging actions, or Android long-press keyevents)."
+        ),
+    )
+    async def iris_hold_key(
+        key: str,
+        duration_s: float = 0.5,
+        dry_run: bool | None = None,
+    ) -> dict[str, Any]:
+        engine = _get_primitives()
+        res = await engine.hold_key(key, duration_s, dry_run=dry_run)
+        return res.model_dump(mode="json")
+
+    @server.tool(
+        name="iris_launch_app",
+        description=(
+            "Launch a desktop application, shortcut (.lnk/.url), or URI scheme (e.g. steam://)."
+        ),
+    )
+    async def iris_launch_app(
+        target: str,
+        args: list[str] | None = None,
+    ) -> dict[str, Any]:
+        return await asyncio.to_thread(launch_app, target, args=args or ())
+
+    @server.tool(
+        name="iris_process_alive",
+        description="Check whether a desktop process (e.g. 'Overcooked2.exe') is running.",
+    )
+    async def iris_process_alive(process_name: str) -> dict[str, Any]:
+        alive = await asyncio.to_thread(is_process_running, process_name)
+        return {"process_name": process_name, "running": alive}
+
+    @server.tool(
+        name="iris_close_app",
+        description="Close a desktop process by image name (graceful by default, or `force=True`).",
+    )
+    async def iris_close_app(process_name: str, force: bool = False) -> dict[str, Any]:
+        closed = await asyncio.to_thread(close_process, process_name, force=force)
+        return {"process_name": process_name, "closed": closed}
+
+    @server.tool(
+        name="iris_focus_window",
+        description="Bring the first visible window matching `title_substring` to the foreground.",
+    )
+    async def iris_focus_window(title_substring: str) -> dict[str, Any]:
+        title = await asyncio.to_thread(focus_window, title_substring)
+        return {"query": title_substring, "focused": title is not None, "title": title}
+
+    @server.tool(
         name="iris_wait",
         description="Pause asynchronously for `seconds`.",
     )
@@ -304,6 +363,15 @@ def create_mcp_server(
         engine = _get_primitives()
         satisfied = await engine.see(condition)
         return {"condition": condition, "satisfied": satisfied}
+
+    @server.tool(
+        name="iris_expect",
+        description="Assert that a visual condition is currently true; raises error if false.",
+    )
+    async def iris_expect(condition: str) -> dict[str, Any]:
+        engine = _get_primitives()
+        await engine.expect(condition)
+        return {"condition": condition, "passed": True}
 
     @server.tool(
         name="iris_wait_for",
@@ -335,12 +403,13 @@ def create_mcp_server(
         name="iris_act",
         description=(
             "Autonomously execute a multi-step GUI goal using Iris's dual-model Observe -> Plan "
-            "-> Ground -> Act -> Verify loop."
+            "-> Ground -> Act -> Verify loop. Optional `expect` asserts a post-condition."
         ),
     )
     async def iris_act(
         goal: str,
         max_steps: int = 15,
+        expect: str | None = None,
         dry_run: bool | None = None,
     ) -> dict[str, Any]:
         engine = _get_primitives()
@@ -351,7 +420,7 @@ def create_mcp_server(
             tracer=engine.tracer,
             config=engine.config,
         )
-        result = await agent.act(goal, max_steps=max_steps, dry_run=dry_run)
+        result = await agent.act(goal, max_steps=max_steps, dry_run=dry_run, expect=expect)
         return result.model_dump(mode="json")
 
     return server

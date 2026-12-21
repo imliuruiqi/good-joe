@@ -89,6 +89,7 @@ class IrisConfig(BaseSettings):
     adb_path: str = "adb"
     dry_run: bool = False
     vision_model: str | None = None
+    vision_thinking_budget: int | None = Field(default=None, ge=0)
     cache_dir: Path | None = None
     trace_dir: Path | None = None
 

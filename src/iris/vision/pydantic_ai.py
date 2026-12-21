@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 
 from pydantic import BaseModel, Field
 from pydantic_ai import Agent as PydanticAIAgent
@@ -147,6 +147,25 @@ def _format_history(history: Sequence[StepRecord]) -> str:
     return "\n".join(lines)
 
 
+def _resolve_model_settings(
+    model: str | Model,
+    model_settings: ModelSettings | None,
+    thinking_budget: int | None,
+) -> ModelSettings | None:
+    if thinking_budget is None:
+        return model_settings
+    merged: dict[str, Any] = dict(model_settings) if model_settings is not None else {}
+    is_google = (
+        isinstance(model, str)
+        and model.startswith(("google:", "google-gla:", "google-vertex:"))
+    ) or type(model).__name__ == "GoogleModel"
+    if is_google:
+        merged.setdefault("google_thinking_config", {"thinking_budget": thinking_budget})
+    elif thinking_budget == 0:
+        merged.setdefault("thinking", False)
+    return cast(ModelSettings, merged)
+
+
 class PydanticAIVisionProvider:
     """Implements `VisionProvider` using `pydantic-ai` so any LLM provider can be plugged in.
 
@@ -165,13 +184,16 @@ class PydanticAIVisionProvider:
         max_image_size: int = 1280,
         jpeg_quality: int = 85,
         retries: int = 2,
+        thinking_budget: int | None = None,
         model_settings: ModelSettings | None = None,
     ) -> None:
+        resolved_settings = _resolve_model_settings(model, model_settings, thinking_budget)
         self._model = model
         self._max_image_size = max_image_size
         self._jpeg_quality = jpeg_quality
         self._retries = retries
-        self._model_settings = model_settings
+        self._thinking_budget = thinking_budget
+        self._model_settings = resolved_settings
         self._last_usage: TokenUsage | None = None
 
         self._see_agent: PydanticAIAgent[None, _SeeVerdict] = PydanticAIAgent(
@@ -179,21 +201,21 @@ class PydanticAIVisionProvider:
             output_type=_SeeVerdict,
             instructions=_SEE_INSTRUCTIONS,
             retries=retries,
-            model_settings=model_settings,
+            model_settings=resolved_settings,
         )
         self._plan_agent: PydanticAIAgent[None, _PlannedActionOutput] = PydanticAIAgent(
             model,
             output_type=_PlannedActionOutput,
             instructions=_PLAN_INSTRUCTIONS,
             retries=retries,
-            model_settings=model_settings,
+            model_settings=resolved_settings,
         )
         self._verify_agent: PydanticAIAgent[None, _VerifyVerdict] = PydanticAIAgent(
             model,
             output_type=_VerifyVerdict,
             instructions=_VERIFY_INSTRUCTIONS,
             retries=retries,
-            model_settings=model_settings,
+            model_settings=resolved_settings,
         )
 
     @property

@@ -518,6 +518,13 @@ class AndroidDriver:
             await self._run_adb("shell", "input", "keycombination", *codes)
         await self._post_action_pause()
 
+    async def hold_key(self, key: str, duration_s: float = 0.5) -> None:
+        """Send an Android long-press keyevent."""
+        del duration_s
+        code = resolve_android_keycode(key)
+        await self._run_adb("shell", "input", "keyevent", "--longpress", code)
+        await self._post_action_pause()
+
     async def wait(self, seconds: float) -> None:
         await asyncio.sleep(max(0.0, seconds))
 

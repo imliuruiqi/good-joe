@@ -13,6 +13,7 @@ from iris.core.config import IrisConfig
 from iris.core.errors import (
     ActionDeniedError,
     ElevatedWindowError,
+    ExpectationFailedError,
     FailSafeTriggeredError,
     GroundingError,
     HumanInterruptError,
@@ -231,6 +232,12 @@ class AsyncAgent:
     async def press(self, keys: str | Sequence[str]) -> ActionResult:
         with call_scope("agent.press"):
             res = await self._primitives.press(keys)
+        self._record_direct_step(res)
+        return res
+
+    async def hold_key(self, key: str, duration_s: float = 0.5) -> ActionResult:
+        with call_scope("agent.hold_key", call_args={"key": key, "duration_s": duration_s}):
+            res = await self._primitives.hold_key(key, duration_s)
         self._record_direct_step(res)
         return res
 
@@ -468,7 +475,7 @@ class AsyncAgent:
         before: Screenshot,
         after: Screenshot,
     ) -> tuple[bool | None, str | None, bool, float, TokenUsage | None]:
-        diff = compare_screenshots(before, after)
+        diff = compare_screenshots(before, after, focus_point=result.point)
         policy = self._config.verification_policy
 
         await self._primitives.invalidate_cached_if_stale(
@@ -576,6 +583,7 @@ class AsyncAgent:
         max_consecutive_failures: int = 3,
         raise_on_max_steps: bool = False,
         dry_run: bool | None = None,
+        expect: str | None = None,
     ) -> TaskResult:
         """Autonomously execute `goal` via Observe -> Plan -> Ground -> Act -> Verify loop.
 
@@ -660,7 +668,7 @@ class AsyncAgent:
                         ),
                         screenshot=before,
                     )
-                    return TaskResult(
+                    task_result = TaskResult(
                         goal=goal,
                         succeeded=True,
                         summary=summary,
@@ -668,6 +676,9 @@ class AsyncAgent:
                         total_latency_ms=(time.perf_counter() - start_total) * 1000.0,
                         total_usage=total_usage,
                     )
+                    if expect is not None and not is_dry_run:
+                        await self.expect(expect)
+                    return task_result
 
                 if plan.action == "fail":
                     step_total_ms = (time.perf_counter() - step_start) * 1000.0
@@ -691,6 +702,11 @@ class AsyncAgent:
                         ),
                         screenshot=before,
                     )
+                    if expect is not None and not is_dry_run:
+                        raise ExpectationFailedError(
+                            f"Task {goal!r} failed before verifying expectation {expect!r}: "
+                            f"{plan.reasoning}"
+                        )
                     return TaskResult(
                         goal=goal,
                         succeeded=False,
@@ -845,6 +861,11 @@ class AsyncAgent:
             if raise_on_max_steps:
                 raise MaxStepsExceededError(
                     f"Goal {goal!r} did not finish within max_steps={max_steps}."
+                )
+            if expect is not None and not is_dry_run:
+                raise ExpectationFailedError(
+                    f"Goal {goal!r} reached max_steps={max_steps} without satisfying "
+                    f"expectation {expect!r}."
                 )
             return TaskResult(
                 goal=goal,

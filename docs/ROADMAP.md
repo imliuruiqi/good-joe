@@ -2,7 +2,7 @@
 
 > 更新时间：2026-12-21
 > 仓库路径：`e:\projects\iris`
-> 质量门禁：`uv run ruff check .`（0 告警）、`uv run mypy src tests`（64 文件 `--strict` 零错误）、`uv run pytest -m "not integration"`（86/86 通过）
+> 质量门禁：`uv run ruff check .`（0 告警）、`uv run mypy src tests`（66 文件 `--strict` 零错误）、`uv run pytest -m "not integration"`（91/91 通过）
 
 ---
 
@@ -54,8 +54,12 @@
   - 零额外 Python 依赖，完整实现 `Driver` Protocol（`screencap -p` 截图与横竖屏自适应、`input tap` / 长按 / `input swipe` 拖拽与滚动、`input text` ASCII + ADBKeyboard `ADB_INPUT_B64` 中文输入、`input keyevent`/`keycombination` 含 `back`/`home`/`recent`）。
   - 已接入 SDK 与 CLI：`--driver android`、`--adb-serial`、`IRIS_DRIVER_KIND=android`、`iris doctor --driver android`。
 - **Step 3：MCP Server 封装 (`src/iris/mcp_server.py`, `iris mcp`)**：
-  - 基于 `mcp` 2.x `MCPServer`，暴露 13 个原生 MCP Tool（`iris_display_info` / `iris_screenshot` / `iris_ground` / `iris_click` / `iris_drag` / `iris_scroll` / `iris_type_text` / `iris_press` / `iris_wait` / `iris_see` / `iris_wait_for` / `iris_extract` / `iris_act`）。
+  - 基于 `mcp` 2.x `MCPServer`，暴露 19 个原生 MCP Tool（感知/定位/断言/提取 + 键鼠/长按 `iris_hold_key` + 应用生命周期 `iris_launch_app`/`iris_focus_window`/`iris_process_alive`/`iris_close_app` + 自主闭环 `iris_act`）。
   - 支持 `stdio`（默认）、`streamable-http`、`sse` 三种传输，并无缝支持 `--driver android`、`--grounder-kind openai` 与 `--dry-run`。
+- **实测驱动的 QA 与性能升级**：
+  - **4K 局部 ROI Diff (`diff.py`)**：在全屏降采样 Diff 基础上叠加点击点周围原生分辨率局部 ROI Diff，彻底修复 4K 屏下小区域变化（如计算器单数字更新）的 `screen_changed=False` 误判。
+  - **可配 `IRIS_VISION_THINKING_BUDGET`**：支持直接控制 Gemini Thinking 预算（例如设为 `0` 砍掉 ~71% 思考 Token 损耗与显著降低规划延迟）。
+  - **QA 断言语法**：支持 `agent.act(..., expect="...")` / CLI `--expect` / MCP `iris_expect` 与流式链式断言 `result.expect_succeeded()` / `result.expect_changed()`。
 
 ### 🥇 下一步优先（Step 3 剩余项）
 1. **Android 真机/模拟器集成验证**：连接实体手机或模拟器，跑通 `uv run iris doctor --driver android`、`iris screenshot --driver android` 与双模型 `iris act --driver android ...`。

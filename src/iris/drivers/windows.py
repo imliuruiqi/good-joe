@@ -599,6 +599,21 @@ class WindowsDriver:
         await asyncio.to_thread(self._press_sync, keys)
         await self._post_action_pause()
 
+    def _hold_key_sync(self, key: str, duration_s: float) -> None:
+        self._guard_fail_safe()
+        vk = resolve_virtual_key(key)
+        self._send_inputs([self._make_vk_event(vk, key_up=False)])
+        try:
+            if duration_s > 0:
+                time.sleep(duration_s)
+        finally:
+            self._send_inputs([self._make_vk_event(vk, key_up=True)])
+
+    async def hold_key(self, key: str, duration_s: float = 0.5) -> None:
+        """Press and hold a single key for `duration_s` seconds (useful for games/scrolling)."""
+        await asyncio.to_thread(self._hold_key_sync, key, max(0.0, duration_s))
+        await self._post_action_pause()
+
     async def wait(self, seconds: float) -> None:
         if seconds > 0:
             await asyncio.sleep(seconds)
