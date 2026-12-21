@@ -92,7 +92,26 @@ uv run iris see "Save confirmation banner is visible" --vision google:gemini-3.8
 uv run iris act "Open Notepad and write hello" --vision google:gemini-3.8-flash
 uv run iris trace list
 uv run iris trace view
+uv run iris mcp --transport stdio                  # MCP Server for Claude Code / Antigravity
+uv run iris mcp --driver android --transport stdio # MCP Server targeting Android ADB
 ```
+
+## MCP Server (Claude Code / Antigravity / Cursor)
+
+Iris ships a built-in Model Context Protocol (`mcp` v2) server exposing 13 native GUI tools (`iris_display_info`, `iris_screenshot`, `iris_ground`, `iris_click`, `iris_drag`, `iris_scroll`, `iris_type_text`, `iris_press`, `iris_wait`, `iris_see`, `iris_wait_for`, `iris_extract`, `iris_act`):
+
+```json
+{
+  "mcpServers": {
+    "iris": {
+      "command": "uv",
+      "args": ["run", "--directory", "e:/projects/iris", "iris", "mcp"]
+    }
+  }
+}
+```
+
+Pass `--driver android` (and optional `--adb-serial <id>`) in `args` to control an Android phone/emulator over ADB, or `--dry-run` for safe simulation.
 
 ## Development & Quality Gates
 

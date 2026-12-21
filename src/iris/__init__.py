@@ -91,6 +91,7 @@ from iris.grounders import (
     ZoomInGrounder,
     create_grounder,
 )
+from iris.mcp_server import McpTransport, create_mcp_server, run_mcp_server
 from iris.trace import LocalArtifactTracer, NoOpTracer, annotate_screenshot
 from iris.vision import PydanticAIVisionProvider
 
@@ -129,6 +130,7 @@ __all__ = [
     "IrisError",
     "LocalArtifactTracer",
     "MaxStepsExceededError",
+    "McpTransport",
     "MolmoPointHttpGrounder",
     "MouseButton",
     "NoOpActionCache",
@@ -170,6 +172,7 @@ __all__ = [
     "create_default_driver",
     "create_driver",
     "create_grounder",
+    "create_mcp_server",
     "double_click",
     "drag",
     "expect",
@@ -178,6 +181,7 @@ __all__ = [
     "list_adb_devices",
     "press",
     "right_click",
+    "run_mcp_server",
     "screenshot",
     "scroll",
     "see",

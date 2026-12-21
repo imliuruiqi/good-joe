@@ -1008,6 +1008,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "httpx" },
+    { name = "mcp" },
     { name = "mss" },
     { name = "numpy" },
     { name = "opencv-python-headless" },
@@ -1050,6 +1051,7 @@ requires-dist = [
     { name = "einops", marker = "extra == 'molmo-local'", specifier = ">=0.8.2" },
     { name = "fastapi", marker = "extra == 'molmo-local'", specifier = ">=0.115.0" },
     { name = "httpx", specifier = ">=0.28.0" },
+    { name = "mcp", specifier = ">=2.0.0" },
     { name = "mss", specifier = ">=10.0.0" },
     { name = "numpy", specifier = ">=2.1.0" },
     { name = "opencv-python-headless", specifier = ">=4.10.0" },

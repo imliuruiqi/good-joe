@@ -2,7 +2,7 @@
 
 > 更新时间：2026-12-21
 > 仓库路径：`e:\projects\iris`
-> 质量门禁：`uv run ruff check .`（0 告警）、`uv run mypy src tests`（62 文件 `--strict` 零错误）、`uv run pytest -m "not integration"`（82/82 通过）
+> 质量门禁：`uv run ruff check .`（0 告警）、`uv run mypy src tests`（64 文件 `--strict` 零错误）、`uv run pytest -m "not integration"`（86/86 通过）
 
 ---
 
@@ -53,9 +53,11 @@
 - **Step 3 优先项：Android ADB Driver (`src/iris/drivers/android.py`)**：
   - 零额外 Python 依赖，完整实现 `Driver` Protocol（`screencap -p` 截图与横竖屏自适应、`input tap` / 长按 / `input swipe` 拖拽与滚动、`input text` ASCII + ADBKeyboard `ADB_INPUT_B64` 中文输入、`input keyevent`/`keycombination` 含 `back`/`home`/`recent`）。
   - 已接入 SDK 与 CLI：`--driver android`、`--adb-serial`、`IRIS_DRIVER_KIND=android`、`iris doctor --driver android`。
+- **Step 3：MCP Server 封装 (`src/iris/mcp_server.py`, `iris mcp`)**：
+  - 基于 `mcp` 2.x `MCPServer`，暴露 13 个原生 MCP Tool（`iris_display_info` / `iris_screenshot` / `iris_ground` / `iris_click` / `iris_drag` / `iris_scroll` / `iris_type_text` / `iris_press` / `iris_wait` / `iris_see` / `iris_wait_for` / `iris_extract` / `iris_act`）。
+  - 支持 `stdio`（默认）、`streamable-http`、`sse` 三种传输，并无缝支持 `--driver android`、`--grounder-kind openai` 与 `--dry-run`。
 
 ### 🥇 下一步优先（Step 3 剩余项）
 1. **Android 真机/模拟器集成验证**：连接实体手机或模拟器，跑通 `uv run iris doctor --driver android`、`iris screenshot --driver android` 与双模型 `iris act --driver android ...`。
-2. **MCP Server 封装**：把无状态原语（`screenshot` / `ground` / `click` / `type_text` / `press` / `see` / `extract`）封装为标准 MCP Server，让 Claude Code / Antigravity 直接以原生 Tool 形式调用 Iris。
-3. **语义经验库（Experience Memory）**：沉淀成功任务的规划轨迹，与 `VisualPatchCache` 组成“高层路径 + 底层坐标”双层低成本加速。
-4. **其余跨平台 `Driver`**：扩展 `MacOSDriver` / `LinuxDriver` 及多显示器 / 单窗口作用域。
+2. **语义经验库（Experience Memory）**：沉淀成功任务的规划轨迹，与 `VisualPatchCache` 组成“高层路径 + 底层坐标”双层低成本加速。
+3. **其余跨平台 `Driver`**：扩展 `MacOSDriver` / `LinuxDriver` 及多显示器 / 单窗口作用域。

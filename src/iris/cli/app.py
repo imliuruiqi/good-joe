@@ -21,6 +21,7 @@ from iris.core.geometry import normalized_to_display_pixel
 from iris.drivers import create_driver, list_adb_devices
 from iris.engine.sync import Agent, Iris, run_sync
 from iris.grounders import create_grounder
+from iris.mcp_server import McpTransport, run_mcp_server
 from iris.serving.molmo import QuantBackend, export_quantized_molmo, run_molmo_server
 from iris.trace.server import serve_traces
 from iris.trace.viewer import (
@@ -614,6 +615,45 @@ def quantize_molmo(
         resolved_model = model_path or cfg.molmo_model_path
         saved = export_quantized_molmo(resolved_model, output_dir)
         _echo_json({"saved": str(saved), "source": resolved_model})
+
+
+@app.command("mcp")
+def mcp_cmd(
+    transport: Annotated[
+        McpTransport,
+        typer.Option("--transport", help="MCP transport: stdio | streamable-http | sse."),
+    ] = "stdio",
+    host: Annotated[str, typer.Option("--host", help="HTTP/SSE bind host.")] = "127.0.0.1",
+    port: Annotated[int, typer.Option("--port", "-p", help="HTTP/SSE bind port.")] = 8765,
+    driver: DriverOpt = None,
+    adb_serial: AdbSerialOpt = None,
+    grounder_kind: GrounderKindOpt = None,
+    grounder_url: GrounderUrlOpt = None,
+    grounder_model: GrounderModelOpt = None,
+    grounder_preset: GrounderPresetOpt = None,
+    molmo_url: MolmoUrlOpt = None,
+    vision: VisionOpt = None,
+    cache_dir: CacheDirOpt = None,
+    trace_dir: TraceDirOpt = None,
+    dry_run: DryRunOpt = False,
+) -> None:
+    """Start the Iris Model Context Protocol (MCP) Server for external AI agents."""
+    with _cli_guard():
+        run_mcp_server(
+            transport=transport,
+            host=host,
+            port=port,
+            driver_kind=driver,
+            adb_serial=adb_serial,
+            grounder_kind=grounder_kind,
+            grounder_url=grounder_url or molmo_url,
+            grounder_model=grounder_model,
+            grounder_preset=grounder_preset,
+            vision=vision,
+            cache_dir=cache_dir,
+            trace_dir=trace_dir,
+            dry_run=dry_run,
+        )
 
 
 def _resolve_trace_target(
