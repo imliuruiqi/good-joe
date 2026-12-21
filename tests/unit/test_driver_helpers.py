@@ -1,0 +1,48 @@
+"""Unit tests for driver safety helpers and Windows key mapping."""
+
+from __future__ import annotations
+
+import pytest
+
+from iris.core.config import FailSafeConfig
+from iris.core.errors import DriverError, FailSafeTriggeredError
+from iris.core.protocols import Driver
+from iris.core.types import DisplayInfo, PixelPoint
+from iris.drivers.base import assert_not_in_fail_safe_corner
+from iris.drivers.windows import WindowsDriver, resolve_virtual_key
+
+
+def test_fail_safe_triggers_in_top_left_corner() -> None:
+    display = DisplayInfo(name="primary", width=1920, height=1080, left=0, top=0)
+    cfg = FailSafeConfig(enabled=True, corner_margin_px=8)
+
+    with pytest.raises(FailSafeTriggeredError):
+        assert_not_in_fail_safe_corner(PixelPoint(x=0, y=0), display, cfg)
+    with pytest.raises(FailSafeTriggeredError):
+        assert_not_in_fail_safe_corner(PixelPoint(x=7, y=7), display, cfg)
+
+    # Just outside the corner margin is allowed
+    assert_not_in_fail_safe_corner(PixelPoint(x=8, y=0), display, cfg)
+    assert_not_in_fail_safe_corner(PixelPoint(x=0, y=8), display, cfg)
+    assert_not_in_fail_safe_corner(PixelPoint(x=500, y=500), display, cfg)
+
+
+def test_fail_safe_disabled_allows_corner() -> None:
+    display = DisplayInfo(name="primary", width=1920, height=1080)
+    cfg = FailSafeConfig(enabled=False, corner_margin_px=8)
+    assert_not_in_fail_safe_corner(PixelPoint(x=0, y=0), display, cfg)
+
+
+def test_resolve_virtual_key() -> None:
+    assert resolve_virtual_key("ctrl") == 0x11
+    assert resolve_virtual_key("Enter") == 0x0D
+    assert resolve_virtual_key("a") == 0x41
+    assert resolve_virtual_key("F12") == 0x7B
+
+    with pytest.raises(DriverError):
+        resolve_virtual_key("nonexistent_key_xyz")
+
+
+def test_windows_driver_satisfies_protocol() -> None:
+    driver = WindowsDriver()
+    assert isinstance(driver, Driver)

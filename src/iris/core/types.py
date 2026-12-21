@@ -1,0 +1,375 @@
+"""Core immutable data types shared across all Iris layers."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from io import BytesIO
+from typing import Any, Literal
+
+import numpy as np
+from numpy.typing import NDArray
+from PIL import Image
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+MouseButton = Literal["left", "right", "middle"]
+GroundingSource = Literal["model", "cache", "direct"]
+ActionKind = Literal[
+    "click",
+    "double_click",
+    "right_click",
+    "move",
+    "drag",
+    "scroll",
+    "type_text",
+    "press",
+    "wait",
+    "see",
+    "extract",
+    "expect",
+    "wait_for",
+]
+PlannedActionKind = Literal[
+    "click",
+    "double_click",
+    "right_click",
+    "drag",
+    "scroll",
+    "type_text",
+    "press",
+    "wait",
+    "finish",
+    "fail",
+]
+
+
+class NormalizedPoint(BaseModel):
+    """A point in normalized `[0.0, 1.0]` coordinates relative to the active display."""
+
+    model_config = ConfigDict(frozen=True)
+
+    x: float = Field(ge=0.0, le=1.0)
+    y: float = Field(ge=0.0, le=1.0)
+
+
+class NormalizedBox(BaseModel):
+    """A bounding box in normalized `[0.0, 1.0]` coordinates."""
+
+    model_config = ConfigDict(frozen=True)
+
+    x1: float = Field(ge=0.0, le=1.0)
+    y1: float = Field(ge=0.0, le=1.0)
+    x2: float = Field(ge=0.0, le=1.0)
+    y2: float = Field(ge=0.0, le=1.0)
+
+    @model_validator(mode="after")
+    def _validate_bounds(self) -> NormalizedBox:
+        if self.x2 < self.x1:
+            raise ValueError(f"x2 ({self.x2}) must be >= x1 ({self.x1})")
+        if self.y2 < self.y1:
+            raise ValueError(f"y2 ({self.y2}) must be >= y1 ({self.y1})")
+        return self
+
+    @property
+    def center(self) -> NormalizedPoint:
+        """Return the center point of the bounding box."""
+        return NormalizedPoint(
+            x=(self.x1 + self.x2) / 2.0,
+            y=(self.y1 + self.y2) / 2.0,
+        )
+
+
+class PixelPoint(BaseModel):
+    """An integer pixel coordinate in physical or virtual desktop space."""
+
+    model_config = ConfigDict(frozen=True)
+
+    x: int
+    y: int
+
+
+class PixelSize(BaseModel):
+    """Positive integer pixel dimensions."""
+
+    model_config = ConfigDict(frozen=True)
+
+    width: int = Field(gt=0)
+    height: int = Field(gt=0)
+
+
+class DisplayInfo(BaseModel):
+    """Geometry and DPI metadata for a captured display surface."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    width: int = Field(gt=0)
+    height: int = Field(gt=0)
+    left: int = 0
+    top: int = 0
+    scale_factor: float = Field(default=1.0, gt=0.0)
+    is_primary: bool = True
+
+    @property
+    def size(self) -> PixelSize:
+        """Return the pixel dimensions of this display."""
+        return PixelSize(width=self.width, height=self.height)
+
+
+@dataclass(frozen=True, slots=True)
+class Screenshot:
+    """Captured RGB screenshot along with display geometry metadata."""
+
+    image: Image.Image
+    display: DisplayInfo
+    captured_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+    @property
+    def width(self) -> int:
+        return self.image.width
+
+    @property
+    def height(self) -> int:
+        return self.image.height
+
+    @property
+    def size(self) -> PixelSize:
+        return PixelSize(width=self.image.width, height=self.image.height)
+
+    def to_pil(self) -> Image.Image:
+        """Return a safe copy of the underlying RGB PIL Image."""
+        return self.image.copy()
+
+    def to_png_bytes(self) -> bytes:
+        """Encode the screenshot to lossless PNG bytes."""
+        buf = BytesIO()
+        self.image.save(buf, format="PNG")
+        return buf.getvalue()
+
+    def to_jpeg_bytes(self, *, quality: int = 85) -> bytes:
+        """Encode the screenshot to JPEG bytes for lower-bandwidth model calls."""
+        buf = BytesIO()
+        self.image.convert("RGB").save(buf, format="JPEG", quality=quality)
+        return buf.getvalue()
+
+    def resize_jpeg(self, *, max_size: int, quality: int = 85) -> tuple[bytes, PixelSize]:
+        """Resize preserving aspect ratio to fit within `max_size` and encode as JPEG."""
+        if max_size <= 0:
+            raise ValueError(f"max_size must be positive, got {max_size}")
+        img = self.image.convert("RGB")
+        w, h = img.width, img.height
+        if w > max_size or h > max_size:
+            if w >= h:
+                new_w, new_h = max_size, max(1, round(h * (max_size / float(w))))
+            else:
+                new_h, new_w = max_size, max(1, round(w * (max_size / float(h))))
+            img = img.resize((new_w, new_h), Image.Resampling.LANCZOS)
+        buf = BytesIO()
+        img.save(buf, format="JPEG", quality=quality)
+        return buf.getvalue(), PixelSize(width=img.width, height=img.height)
+
+    def to_rgb_array(self) -> NDArray[np.uint8]:
+        """Convert the screenshot into an `(H, W, 3)` uint8 NumPy array."""
+        return np.asarray(self.image.convert("RGB"), dtype=np.uint8)
+
+    def crop_normalized(self, box: NormalizedBox) -> Image.Image:
+        """Crop a region specified in normalized coordinates."""
+        left = max(0, min(self.width - 1, round(box.x1 * self.width)))
+        top = max(0, min(self.height - 1, round(box.y1 * self.height)))
+        right = max(left + 1, min(self.width, round(box.x2 * self.width)))
+        bottom = max(top + 1, min(self.height, round(box.y2 * self.height)))
+        return self.image.crop((left, top, right, bottom))
+
+    @classmethod
+    def from_pil(
+        cls,
+        image: Image.Image,
+        display: DisplayInfo | None = None,
+    ) -> Screenshot:
+        """Construct a Screenshot from a PIL Image, converting to RGB."""
+        rgb = image.convert("RGB")
+        resolved_display = display or DisplayInfo(
+            name="synthetic",
+            width=rgb.width,
+            height=rgb.height,
+        )
+        return cls(image=rgb, display=resolved_display)
+
+
+class GroundingResult(BaseModel):
+    """Output of a Grounder locating a target description on a screenshot."""
+
+    model_config = ConfigDict(frozen=True)
+
+    point: NormalizedPoint
+    box: NormalizedBox | None = None
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    source: GroundingSource = "model"
+    raw_text: str | None = None
+    latency_ms: float = Field(default=0.0, ge=0.0)
+
+
+class TokenUsage(BaseModel):
+    """Exact token consumption reported by a VisionProvider call."""
+
+    model_config = ConfigDict(frozen=True)
+
+    input_tokens: int = Field(default=0, ge=0)
+    output_tokens: int = Field(default=0, ge=0)
+    thoughts_tokens: int = Field(default=0, ge=0)
+    image_tokens: int = Field(default=0, ge=0)
+    text_tokens: int = Field(default=0, ge=0)
+
+    @property
+    def total_tokens(self) -> int:
+        return self.input_tokens + self.output_tokens
+
+    def __add__(self, other: TokenUsage) -> TokenUsage:
+        return TokenUsage(
+            input_tokens=self.input_tokens + other.input_tokens,
+            output_tokens=self.output_tokens + other.output_tokens,
+            thoughts_tokens=self.thoughts_tokens + other.thoughts_tokens,
+            image_tokens=self.image_tokens + other.image_tokens,
+            text_tokens=self.text_tokens + other.text_tokens,
+        )
+
+
+class StepTimings(BaseModel):
+    """Per-phase latency breakdown (milliseconds) for a single step."""
+
+    model_config = ConfigDict(frozen=True)
+
+    plan_ms: float = Field(default=0.0, ge=0.0)
+    ground_ms: float = Field(default=0.0, ge=0.0)
+    act_ms: float = Field(default=0.0, ge=0.0)
+    verify_ms: float = Field(default=0.0, ge=0.0)
+    total_ms: float = Field(default=0.0, ge=0.0)
+
+
+class PlannedAction(BaseModel):
+    """Structured next-step decision emitted by a VisionProvider planner."""
+
+    model_config = ConfigDict(frozen=True)
+
+    action: PlannedActionKind
+    reasoning: str
+    target_description: str | None = None
+    secondary_target_description: str | None = None
+    target_box: NormalizedBox | None = None
+    secondary_target_box: NormalizedBox | None = None
+    coarse_point: NormalizedPoint | None = None
+    text: str | None = None
+    keys: list[str] = Field(default_factory=list)
+    scroll_delta_y: int = 0
+    wait_seconds: float = Field(default=1.0, ge=0.0)
+    expected_outcome: str | None = None
+    final_answer: str | None = None
+    usage: TokenUsage | None = None
+
+    @property
+    def planner_point(self) -> NormalizedPoint | None:
+        """Best point estimate produced directly by the Planner LLM."""
+        if self.target_box is not None:
+            return self.target_box.center
+        return self.coarse_point
+
+
+class ActionResult(BaseModel):
+    """Structured outcome of a single primitive action."""
+
+    model_config = ConfigDict(frozen=True)
+
+    kind: ActionKind
+    succeeded: bool = True
+    target: str | None = None
+    point: NormalizedPoint | None = None
+    planner_point: NormalizedPoint | None = None
+    planner_grounder_delta_px: float | None = Field(default=None, ge=0.0)
+    grounding_source: GroundingSource | None = None
+    screen_changed: bool | None = None
+    latency_ms: float = Field(default=0.0, ge=0.0)
+    ground_ms: float = Field(default=0.0, ge=0.0)
+    details: dict[str, Any] = Field(default_factory=dict)
+    error: str | None = None
+
+
+class StepRecord(BaseModel):
+    """Historical record of one step executed by a stateful Agent."""
+
+    model_config = ConfigDict(frozen=True)
+
+    step_index: int = Field(ge=1)
+    timestamp: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    plan: PlannedAction | None = None
+    result: ActionResult
+    verified: bool | None = None
+    verification_reason: str | None = None
+    usage: TokenUsage | None = None
+    timings: StepTimings | None = None
+
+
+class TaskResult(BaseModel):
+    """Aggregate result of an autonomous `act()` run."""
+
+    model_config = ConfigDict(frozen=True)
+
+    goal: str
+    succeeded: bool
+    summary: str
+    steps: list[StepRecord] = Field(default_factory=list)
+    total_latency_ms: float = Field(default=0.0, ge=0.0)
+    total_usage: TokenUsage = Field(default_factory=TokenUsage)
+
+
+class SourceLine(BaseModel):
+    """Single source-code line captured around a user Iris API callsite."""
+
+    model_config = ConfigDict(frozen=True)
+
+    line: int = Field(ge=1)
+    text: str
+    current: bool = False
+
+
+class SourceLocation(BaseModel):
+    """User code callsite that triggered an Iris API invocation."""
+
+    model_config = ConfigDict(frozen=True)
+
+    file: str
+    line: int = Field(ge=1)
+    function: str = "<module>"
+    snippet: list[SourceLine] = Field(default_factory=list)
+
+
+class TraceEvent(BaseModel):
+    """Structured observability record written by a Tracer."""
+
+    model_config = ConfigDict(frozen=True)
+
+    step: int = Field(ge=0)
+    kind: str
+    timestamp: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    invocation_id: str | None = None
+    api: str | None = None
+    goal: str | None = None
+    action_args: dict[str, Any] = Field(default_factory=dict)
+    source: SourceLocation | None = None
+    target: str | None = None
+    point: NormalizedPoint | None = None
+    planner_point: NormalizedPoint | None = None
+    planner_grounder_delta_px: float | None = Field(default=None, ge=0.0)
+    box: NormalizedBox | None = None
+    grounding_source: GroundingSource | None = None
+    succeeded: bool = True
+    latency_ms: float = Field(default=0.0, ge=0.0)
+    timings: StepTimings | None = None
+    usage: TokenUsage | None = None
+    diff_ratio: float | None = Field(default=None, ge=0.0, le=1.0)
+    reasoning: str | None = None
+    expected_outcome: str | None = None
+    verified: bool | None = None
+    verification_reason: str | None = None
+    error: str | None = None
+    prompt_context: dict[str, Any] = Field(default_factory=dict)
+    metadata: dict[str, Any] = Field(default_factory=dict)

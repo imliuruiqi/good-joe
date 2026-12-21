@@ -1,0 +1,17 @@
+{
+  "tag": "native_int4_eager",
+  "load_s": 19.43,
+  "warmup_s": 2.18,
+  "vram_loaded_gb": 6.69,
+  "vram_peak_gb": 7.32,
+  "hits": "17/17",
+  "hit_pct": 100.0,
+  "mean_dist_px": 7.3,
+  "mean_infer_ms": 1083.8,
+  "mean_full_ms": 1123.3,
+  "mean_gen_tok": 9.0,
+  "suites": {
+    "standard_ui": "8/8",
+    "dense_ide": "9/9"
+  }
+}

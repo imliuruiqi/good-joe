@@ -1,0 +1,86 @@
+{
+  "width": 1920,
+  "height": 1080,
+  "targets": [
+    {
+      "name": "save_btn",
+      "prompt": "the green Save Changes button",
+      "box": [
+        380,
+        760,
+        580,
+        816
+      ]
+    },
+    {
+      "name": "delete_btn",
+      "prompt": "the red Clear Cache button",
+      "box": [
+        1320,
+        760,
+        1480,
+        816
+      ]
+    },
+    {
+      "name": "close_x",
+      "prompt": "the red X close button in the top right corner",
+      "box": [
+        1860,
+        12,
+        1900,
+        52
+      ]
+    },
+    {
+      "name": "search_bar",
+      "prompt": "the Search settings input box at the top",
+      "box": [
+        680,
+        14,
+        1220,
+        50
+      ]
+    },
+    {
+      "name": "checkbox",
+      "prompt": "the checkbox next to Enable automatic proxy detection",
+      "box": [
+        380,
+        220,
+        406,
+        246
+      ]
+    },
+    {
+      "name": "host_input",
+      "prompt": "the Proxy Server Host text input field",
+      "box": [
+        380,
+        320,
+        920,
+        368
+      ]
+    },
+    {
+      "name": "protocol_dropdown",
+      "prompt": "the SOCKS5 Protocol dropdown menu",
+      "box": [
+        980,
+        320,
+        1260,
+        368
+      ]
+    },
+    {
+      "name": "sidebar_network",
+      "prompt": "the Network & Proxy item in the left sidebar",
+      "box": [
+        16,
+        220,
+        264,
+        266
+      ]
+    }
+  ]
+}

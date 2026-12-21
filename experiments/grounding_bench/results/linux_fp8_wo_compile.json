@@ -1,0 +1,17 @@
+{
+  "tag": "fp8_wo_compile",
+  "load_s": 21.81,
+  "warmup_s": 68.77,
+  "vram_loaded_gb": 9.71,
+  "vram_peak_gb": 10.49,
+  "hits": "17/17",
+  "hit_pct": 100.0,
+  "mean_dist_px": 6.8,
+  "mean_infer_ms": 522.9,
+  "mean_full_ms": 562.2,
+  "mean_gen_tok": 9.0,
+  "suites": {
+    "standard_ui": "8/8",
+    "dense_ide": "9/9"
+  }
+}

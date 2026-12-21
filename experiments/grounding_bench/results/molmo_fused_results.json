@@ -1,0 +1,17 @@
+{
+  "tag": "bnb4_prequant_fused_earlystop",
+  "disk_gb": 6.59,
+  "load_s": 6.16,
+  "vram_loaded_gb": 6.56,
+  "vram_peak_gb": 7.34,
+  "hits": "17/17",
+  "hit_pct": 100.0,
+  "mean_dist_px": 7.3,
+  "mean_infer_ms": 506.2,
+  "mean_full_ms": 544.7,
+  "mean_gen_tok": 9.0,
+  "suites": {
+    "standard_ui": "8/8",
+    "dense_ide": "9/9"
+  }
+}

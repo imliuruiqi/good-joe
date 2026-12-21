@@ -1,0 +1,14 @@
+{
+  "tag": "dualpath_int4_compile",
+  "load_s": 6.61,
+  "pack_s": 0.95,
+  "vram_loaded_gb": 10.02,
+  "vram_peak_gb": 11.27,
+  "cold_hits": "17/17",
+  "cold_mean_dist_px": 7.3,
+  "cold_mean_infer_ms": 433.4,
+  "cold_mean_full_ms": 476.9,
+  "warm_hits": "17/17",
+  "warm_mean_dist_px": 18.3,
+  "warm_mean_infer_ms": 267.6
+}

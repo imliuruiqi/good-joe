@@ -1,0 +1,498 @@
+"""Synchronous facades (`Iris`, `Agent`) and module-level stateless API."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Coroutine, Sequence
+from pathlib import Path
+from typing import Any
+
+from dotenv import load_dotenv
+from pydantic import BaseModel
+from pydantic_ai.models import Model
+
+from iris.cache.visual import VisualPatchCache
+from iris.core.config import IrisConfig
+from iris.core.errors import IrisError
+from iris.core.protocols import (
+    ActionCache,
+    ConfirmationHook,
+    Driver,
+    Grounder,
+    Tracer,
+    VisionProvider,
+)
+from iris.core.types import (
+    ActionResult,
+    GroundingResult,
+    MouseButton,
+    NormalizedPoint,
+    Screenshot,
+    StepRecord,
+    TaskResult,
+)
+from iris.drivers import create_default_driver
+from iris.engine.agent import AsyncAgent
+from iris.engine.memory import SlidingWindowMemory
+from iris.engine.primitives import AsyncPrimitives
+from iris.grounders.cached import CachingGrounder
+from iris.grounders.molmo import MolmoPointHttpGrounder
+from iris.trace.local import LocalArtifactTracer
+from iris.vision.pydantic_ai import PydanticAIVisionProvider
+
+
+def run_sync[TResult](coro: Coroutine[Any, Any, TResult]) -> TResult:
+    """Execute an async coroutine synchronously, guarding against active event loops."""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro)
+    coro.close()
+    raise IrisError(
+        "Cannot call synchronous Iris API inside a running asyncio event loop. "
+        "Use `AsyncPrimitives` / `AsyncAgent` with `await` instead."
+    )
+
+
+def build_primitives(
+    *,
+    driver: Driver | None = None,
+    grounder: Grounder | str | None = None,
+    vision: VisionProvider | str | Model | None = None,
+    cache: ActionCache | Path | str | None = None,
+    tracer: Tracer | Path | str | None = None,
+    confirmation_hook: ConfirmationHook | None = None,
+    config: IrisConfig | None = None,
+) -> AsyncPrimitives:
+    """Assemble an `AsyncPrimitives` instance from ergonomic configs or explicit Protocols."""
+    resolved_config = config or IrisConfig()
+    resolved_driver = driver or create_default_driver(config=resolved_config.driver)
+
+    resolved_grounder: Grounder | None = (
+        MolmoPointHttpGrounder(base_url=grounder) if isinstance(grounder, str) else grounder
+    )
+    resolved_cache: ActionCache | None = (
+        VisualPatchCache(cache_dir=cache) if isinstance(cache, (str, Path)) else cache
+    )
+    if resolved_grounder is not None and resolved_cache is not None:
+        resolved_grounder = CachingGrounder(resolved_grounder, resolved_cache)
+
+    resolved_vision: VisionProvider | None = (
+        PydanticAIVisionProvider(vision) if isinstance(vision, (str, Model)) else vision
+    )
+    resolved_tracer: Tracer | None = (
+        LocalArtifactTracer(tracer) if isinstance(tracer, (str, Path)) else tracer
+    )
+
+    return AsyncPrimitives(
+        driver=resolved_driver,
+        grounder=resolved_grounder,
+        vision=resolved_vision,
+        tracer=resolved_tracer,
+        confirmation_hook=confirmation_hook,
+        config=resolved_config,
+    )
+
+
+def build_agent(
+    *,
+    driver: Driver | None = None,
+    grounder: Grounder | str | None = None,
+    vision: VisionProvider | str | Model | None = None,
+    cache: ActionCache | Path | str | None = None,
+    tracer: Tracer | Path | str | None = None,
+    confirmation_hook: ConfirmationHook | None = None,
+    config: IrisConfig | None = None,
+    memory: SlidingWindowMemory | None = None,
+) -> AsyncAgent:
+    """Assemble an `AsyncAgent` from ergonomic configs or explicit Protocols."""
+    primitives = build_primitives(
+        driver=driver,
+        grounder=grounder,
+        vision=vision,
+        cache=cache,
+        tracer=tracer,
+        confirmation_hook=confirmation_hook,
+        config=config,
+    )
+    return AsyncAgent(
+        driver=primitives.driver,
+        grounder=primitives.grounder,
+        vision=primitives.vision,
+        tracer=primitives.tracer,
+        confirmation_hook=confirmation_hook,
+        config=primitives.config,
+        memory=memory,
+    )
+
+
+class _SyncEngineBase[TEngine: (AsyncPrimitives, AsyncAgent)]:
+    """Shared synchronous primitive forwarding methods for `Iris` and `Agent`."""
+
+    _async: TEngine
+
+    def screenshot(self) -> Screenshot:
+        return run_sync(self._async.screenshot())
+
+    def ground(
+        self,
+        target: str,
+        *,
+        hint: NormalizedPoint | None = None,
+        screenshot: Screenshot | None = None,
+    ) -> GroundingResult:
+        return run_sync(self._async.ground(target, hint=hint, screenshot=screenshot))
+
+    def click(
+        self,
+        target: str | NormalizedPoint,
+        *,
+        button: MouseButton = "left",
+        clicks: int = 1,
+        hint: NormalizedPoint | None = None,
+        verify_change: bool = False,
+    ) -> ActionResult:
+        return run_sync(
+            self._async.click(
+                target, button=button, clicks=clicks, hint=hint, verify_change=verify_change
+            )
+        )
+
+    def double_click(
+        self,
+        target: str | NormalizedPoint,
+        *,
+        hint: NormalizedPoint | None = None,
+        verify_change: bool = False,
+    ) -> ActionResult:
+        return run_sync(self._async.double_click(target, hint=hint, verify_change=verify_change))
+
+    def right_click(
+        self,
+        target: str | NormalizedPoint,
+        *,
+        hint: NormalizedPoint | None = None,
+        verify_change: bool = False,
+    ) -> ActionResult:
+        return run_sync(self._async.right_click(target, hint=hint, verify_change=verify_change))
+
+    def drag(
+        self,
+        start: str | NormalizedPoint,
+        end: str | NormalizedPoint,
+        *,
+        button: MouseButton = "left",
+        duration_s: float = 0.25,
+    ) -> ActionResult:
+        return run_sync(self._async.drag(start, end, button=button, duration_s=duration_s))
+
+    def scroll(
+        self,
+        delta_y: int,
+        *,
+        target: str | NormalizedPoint | None = None,
+        delta_x: int = 0,
+    ) -> ActionResult:
+        return run_sync(self._async.scroll(delta_y, target=target, delta_x=delta_x))
+
+    def type_text(
+        self,
+        text: str,
+        *,
+        target: str | NormalizedPoint | None = None,
+        paste: bool = False,
+        interval_s: float = 0.0,
+    ) -> ActionResult:
+        return run_sync(
+            self._async.type_text(text, target=target, paste=paste, interval_s=interval_s)
+        )
+
+    def press(self, keys: str | Sequence[str]) -> ActionResult:
+        return run_sync(self._async.press(keys))
+
+    def wait(self, seconds: float) -> ActionResult:
+        return run_sync(self._async.wait(seconds))
+
+    def see(self, condition: str, *, screenshot: Screenshot | None = None) -> bool:
+        return run_sync(self._async.see(condition, screenshot=screenshot))
+
+    def extract[TModel: BaseModel](
+        self,
+        prompt: str,
+        *,
+        schema: type[TModel],
+        screenshot: Screenshot | None = None,
+    ) -> TModel:
+        return run_sync(self._async.extract(prompt, schema=schema, screenshot=screenshot))
+
+    def expect(self, condition: str, *, screenshot: Screenshot | None = None) -> None:
+        run_sync(self._async.expect(condition, screenshot=screenshot))
+
+    def wait_for(
+        self,
+        condition: str,
+        *,
+        timeout_s: float | None = None,
+        poll_interval_s: float | None = None,
+    ) -> None:
+        run_sync(
+            self._async.wait_for(
+                condition, timeout_s=timeout_s, poll_interval_s=poll_interval_s
+            )
+        )
+
+
+class Iris(_SyncEngineBase[AsyncPrimitives]):
+    """Synchronous ergonomic facade wrapping stateless `AsyncPrimitives`."""
+
+    def __init__(
+        self,
+        *,
+        driver: Driver | None = None,
+        grounder: Grounder | str | None = None,
+        vision: VisionProvider | str | Model | None = None,
+        cache: ActionCache | Path | str | None = None,
+        tracer: Tracer | Path | str | None = None,
+        confirmation_hook: ConfirmationHook | None = None,
+        config: IrisConfig | None = None,
+    ) -> None:
+        self._async = build_primitives(
+            driver=driver,
+            grounder=grounder,
+            vision=vision,
+            cache=cache,
+            tracer=tracer,
+            confirmation_hook=confirmation_hook,
+            config=config,
+        )
+
+    @property
+    def async_engine(self) -> AsyncPrimitives:
+        """Access the underlying async primitives engine."""
+        return self._async
+
+
+class Agent(_SyncEngineBase[AsyncAgent]):
+    """Synchronous stateful GUI agent preserving action history across calls."""
+
+    def __init__(
+        self,
+        *,
+        driver: Driver | None = None,
+        grounder: Grounder | str | None = None,
+        vision: VisionProvider | str | Model | None = None,
+        cache: ActionCache | Path | str | None = None,
+        tracer: Tracer | Path | str | None = None,
+        confirmation_hook: ConfirmationHook | None = None,
+        config: IrisConfig | None = None,
+        memory: SlidingWindowMemory | None = None,
+    ) -> None:
+        self._async = build_agent(
+            driver=driver,
+            grounder=grounder,
+            vision=vision,
+            cache=cache,
+            tracer=tracer,
+            confirmation_hook=confirmation_hook,
+            config=config,
+            memory=memory,
+        )
+
+    @property
+    def async_agent(self) -> AsyncAgent:
+        return self._async
+
+    @property
+    def history(self) -> tuple[StepRecord, ...]:
+        return self._async.history
+
+    def reset_history(self) -> None:
+        self._async.reset_history()
+
+    def act(
+        self,
+        goal: str,
+        *,
+        max_steps: int = 15,
+        max_consecutive_failures: int = 3,
+        raise_on_max_steps: bool = False,
+    ) -> TaskResult:
+        return run_sync(
+            self._async.act(
+                goal,
+                max_steps=max_steps,
+                max_consecutive_failures=max_consecutive_failures,
+                raise_on_max_steps=raise_on_max_steps,
+            )
+        )
+
+
+# ---------------------------------------------------------------------------
+# Module-level stateless session helpers
+# ---------------------------------------------------------------------------
+
+_default_session: Iris | None = None
+
+
+def configure(
+    *,
+    driver: Driver | None = None,
+    grounder: Grounder | str | None = None,
+    vision: VisionProvider | str | Model | None = None,
+    cache: ActionCache | Path | str | None = None,
+    tracer: Tracer | Path | str | None = None,
+    confirmation_hook: ConfirmationHook | None = None,
+    config: IrisConfig | None = None,
+) -> Iris:
+    """Configure and replace the module-level stateless Iris session."""
+    global _default_session
+    _default_session = Iris(
+        driver=driver,
+        grounder=grounder,
+        vision=vision,
+        cache=cache,
+        tracer=tracer,
+        confirmation_hook=confirmation_hook,
+        config=config,
+    )
+    return _default_session
+
+
+def get_default_session() -> Iris:
+    """Return the lazily constructed module-level session backed by `IrisConfig` settings."""
+    global _default_session
+    if _default_session is None:
+        # Export non-IRIS provider keys (e.g. GEMINI_API_KEY / OPENAI_API_KEY) from `.env`
+        load_dotenv(Path.cwd() / ".env")
+        cfg = IrisConfig()
+        _default_session = Iris(
+            grounder=cfg.molmo_url,
+            vision=cfg.vision_model,
+            cache=cfg.cache_dir,
+            tracer=cfg.trace_dir,
+            config=cfg,
+        )
+    return _default_session
+
+
+def screenshot() -> Screenshot:
+    return get_default_session().screenshot()
+
+
+def ground(target: str, *, hint: NormalizedPoint | None = None) -> GroundingResult:
+    return get_default_session().ground(target, hint=hint)
+
+
+def click(
+    target: str | NormalizedPoint,
+    *,
+    button: MouseButton = "left",
+    clicks: int = 1,
+    hint: NormalizedPoint | None = None,
+    verify_change: bool = False,
+) -> ActionResult:
+    return get_default_session().click(
+        target, button=button, clicks=clicks, hint=hint, verify_change=verify_change
+    )
+
+
+def double_click(
+    target: str | NormalizedPoint,
+    *,
+    hint: NormalizedPoint | None = None,
+    verify_change: bool = False,
+) -> ActionResult:
+    return get_default_session().double_click(target, hint=hint, verify_change=verify_change)
+
+
+def right_click(
+    target: str | NormalizedPoint,
+    *,
+    hint: NormalizedPoint | None = None,
+    verify_change: bool = False,
+) -> ActionResult:
+    return get_default_session().right_click(target, hint=hint, verify_change=verify_change)
+
+
+def drag(
+    start: str | NormalizedPoint,
+    end: str | NormalizedPoint,
+    *,
+    button: MouseButton = "left",
+    duration_s: float = 0.25,
+) -> ActionResult:
+    return get_default_session().drag(start, end, button=button, duration_s=duration_s)
+
+
+def scroll(
+    delta_y: int,
+    *,
+    target: str | NormalizedPoint | None = None,
+    delta_x: int = 0,
+) -> ActionResult:
+    return get_default_session().scroll(delta_y, target=target, delta_x=delta_x)
+
+
+def type_text(
+    text: str,
+    *,
+    target: str | NormalizedPoint | None = None,
+    paste: bool = False,
+    interval_s: float = 0.0,
+) -> ActionResult:
+    return get_default_session().type_text(text, target=target, paste=paste, interval_s=interval_s)
+
+
+def press(keys: str | Sequence[str]) -> ActionResult:
+    return get_default_session().press(keys)
+
+
+def wait(seconds: float) -> ActionResult:
+    return get_default_session().wait(seconds)
+
+
+def see(condition: str) -> bool:
+    return get_default_session().see(condition)
+
+
+def extract[TModel: BaseModel](prompt: str, *, schema: type[TModel]) -> TModel:
+    return get_default_session().extract(prompt, schema=schema)
+
+
+def expect(condition: str) -> None:
+    get_default_session().expect(condition)
+
+
+def wait_for(
+    condition: str,
+    *,
+    timeout_s: float | None = None,
+    poll_interval_s: float | None = None,
+) -> None:
+    get_default_session().wait_for(condition, timeout_s=timeout_s, poll_interval_s=poll_interval_s)
+
+
+def act(
+    goal: str,
+    *,
+    max_steps: int = 15,
+    max_consecutive_failures: int = 3,
+    raise_on_max_steps: bool = False,
+) -> TaskResult:
+    """Run a fresh stateless `act()` task using the default configured session components."""
+    session = get_default_session().async_engine
+    temp_agent = AsyncAgent(
+        driver=session.driver,
+        grounder=session.grounder,
+        vision=session.vision,
+        tracer=session.tracer,
+        config=session.config,
+    )
+    return run_sync(
+        temp_agent.act(
+            goal,
+            max_steps=max_steps,
+            max_consecutive_failures=max_consecutive_failures,
+            raise_on_max_steps=raise_on_max_steps,
+        )
+    )

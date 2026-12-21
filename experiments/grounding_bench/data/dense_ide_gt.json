@@ -1,0 +1,96 @@
+{
+  "width": 1920,
+  "height": 1080,
+  "targets": [
+    {
+      "name": "run_menu",
+      "prompt": "the Run menu item in the top menu bar",
+      "box": [
+        319,
+        3,
+        362,
+        27
+      ]
+    },
+    {
+      "name": "close_win",
+      "prompt": "the red X window close button at the top right",
+      "box": [
+        1880,
+        0,
+        1920,
+        30
+      ]
+    },
+    {
+      "name": "search_icon",
+      "prompt": "the magnifying glass search icon in the left activity bar",
+      "box": [
+        8,
+        92,
+        40,
+        124
+      ]
+    },
+    {
+      "name": "settings_gear",
+      "prompt": "the settings gear icon at the bottom left",
+      "box": [
+        8,
+        1008,
+        40,
+        1040
+      ]
+    },
+    {
+      "name": "molmo_file",
+      "prompt": "molmo.py in the left file explorer",
+      "box": [
+        54,
+        162,
+        280,
+        184
+      ]
+    },
+    {
+      "name": "config_tab",
+      "prompt": "the config.py editor tab",
+      "box": [
+        552,
+        30,
+        684,
+        64
+      ]
+    },
+    {
+      "name": "run_play",
+      "prompt": "the small green play triangle button on the top right of the editor bar",
+      "box": [
+        1840,
+        35,
+        1868,
+        59
+      ]
+    },
+    {
+      "name": "git_branch",
+      "prompt": "the main* git branch indicator at the bottom left status bar",
+      "box": [
+        8,
+        1058,
+        110,
+        1078
+      ]
+    },
+    {
+      "name": "python_env",
+      "prompt": "the Python 3.12.8 (.venv) selector in the bottom right status bar",
+      "box": [
+        1560,
+        1058,
+        1710,
+        1078
+      ]
+    }
+  ]
+}

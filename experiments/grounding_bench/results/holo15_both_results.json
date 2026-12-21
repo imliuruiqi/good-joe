@@ -1,0 +1,25 @@
+{
+  "tag": "holo15_3b_bf16",
+  "load_s": 8.89,
+  "vram_loaded_gb": 7.0,
+  "vram_peak_gb": 7.58,
+  "total_hits": 11,
+  "total_targets": 17,
+  "hit_rate_pct": 64.7,
+  "mean_dist_px": 26.8,
+  "mean_infer_ms": 318.6,
+  "suites": {
+    "standard_ui": {
+      "hits": 8,
+      "total": 8,
+      "mean_dist_px": 24.6,
+      "mean_infer_ms": 339.4
+    },
+    "dense_ide": {
+      "hits": 3,
+      "total": 9,
+      "mean_dist_px": 29.1,
+      "mean_infer_ms": 300.1
+    }
+  }
+}

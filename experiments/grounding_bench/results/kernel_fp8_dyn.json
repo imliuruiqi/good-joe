@@ -1,0 +1,16 @@
+{
+  "tag": "fp8_dyn",
+  "load_s": 20.75,
+  "vram_loaded_gb": 9.7,
+  "vram_peak_gb": 12.02,
+  "hits": "17/17",
+  "hit_pct": 100.0,
+  "mean_dist_px": 11.8,
+  "mean_infer_ms": 1980.0,
+  "mean_full_ms": 2019.4,
+  "mean_gen_tok": 9.0,
+  "suites": {
+    "standard_ui": "8/8",
+    "dense_ide": "9/9"
+  }
+}
