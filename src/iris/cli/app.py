@@ -15,12 +15,12 @@ from dotenv import load_dotenv
 
 os.environ.setdefault("PYDANTIC_AI_NO_BANNER", "1")
 
-from iris.core.config import IrisConfig
+from iris.core.config import DriverKind, GrounderKind, IrisConfig, OpenAIGrounderPreset
 from iris.core.errors import IrisError, VisionError
 from iris.core.geometry import normalized_to_display_pixel
-from iris.drivers import create_default_driver
+from iris.drivers import create_driver, list_adb_devices
 from iris.engine.sync import Agent, Iris, run_sync
-from iris.grounders.molmo import MolmoPointHttpGrounder
+from iris.grounders import create_grounder
 from iris.serving.molmo import QuantBackend, export_quantized_molmo, run_molmo_server
 from iris.trace.server import serve_traces
 from iris.trace.viewer import (
@@ -46,6 +46,37 @@ app.add_typer(trace_app, name="trace")
 MolmoUrlOpt = Annotated[
     str | None,
     typer.Option("--molmo-url", help="MolmoPoint HTTP URL (default: IRIS_MOLMO_URL)."),
+]
+GrounderKindOpt = Annotated[
+    GrounderKind | None,
+    typer.Option("--grounder-kind", help="Grounder backend: molmo | openai (IRIS_GROUNDER_KIND)."),
+]
+GrounderUrlOpt = Annotated[
+    str | None,
+    typer.Option("--grounder-url", help="Override Grounder base URL (Molmo or OpenAI-compatible)."),
+]
+GrounderModelOpt = Annotated[
+    str | None,
+    typer.Option("--grounder-model", help="OpenAI-compatible grounder model name."),
+]
+GrounderPresetOpt = Annotated[
+    OpenAIGrounderPreset | None,
+    typer.Option(
+        "--grounder-preset",
+        help="OpenAI grounder preset: holo15 | holo2 | ui_venus | qwen_vl.",
+    ),
+]
+DriverOpt = Annotated[
+    DriverKind | None,
+    typer.Option("--driver", help="Target driver: auto | windows | android (IRIS_DRIVER_KIND)."),
+]
+AdbSerialOpt = Annotated[
+    str | None,
+    typer.Option("--adb-serial", help="Android device serial for --driver android."),
+]
+DryRunOpt = Annotated[
+    bool,
+    typer.Option("--dry-run", help="Simulate actions (Plan + Ground + Trace) without injecting."),
 ]
 VisionOpt = Annotated[
     str | None,
@@ -82,6 +113,13 @@ def _load_config() -> IrisConfig:
 def _resolve_session_kwargs(
     *,
     molmo_url: str | None = None,
+    grounder_kind: GrounderKind | None = None,
+    grounder_url: str | None = None,
+    grounder_model: str | None = None,
+    grounder_preset: OpenAIGrounderPreset | None = None,
+    driver_kind: DriverKind | None = None,
+    adb_serial: str | None = None,
+    dry_run: bool = False,
     vision: str | None = None,
     cache_dir: Path | None = None,
     trace_dir: Path | None = None,
@@ -89,11 +127,36 @@ def _resolve_session_kwargs(
     require_vision: bool = False,
 ) -> dict[str, Any]:
     cfg = _load_config()
+    updates: dict[str, Any] = {}
+    if driver_kind is not None:
+        updates["driver_kind"] = driver_kind
+    if adb_serial is not None:
+        updates["adb_serial"] = adb_serial
+    if grounder_kind is not None:
+        updates["grounder_kind"] = grounder_kind
+    if dry_run:
+        updates["dry_run"] = True
+    if updates:
+        cfg = cfg.model_copy(update=updates)
+
     resolved_vision = vision if vision is not None else cfg.vision_model
     if require_vision and not resolved_vision:
         raise VisionError("Vision model required: pass --vision or set IRIS_VISION_MODEL.")
+
+    resolved_url = grounder_url or molmo_url
+    resolved_grounder = (
+        create_grounder(
+            cfg,
+            kind=grounder_kind,
+            base_url=resolved_url,
+            model=grounder_model,
+            preset=grounder_preset,
+        )
+        if use_grounder
+        else None
+    )
     return {
-        "grounder": (molmo_url or cfg.molmo_url) if use_grounder else None,
+        "grounder": resolved_grounder,
         "vision": resolved_vision if require_vision else None,
         "cache": (cache_dir if cache_dir is not None else cfg.cache_dir) if use_grounder else None,
         "tracer": trace_dir if trace_dir is not None else cfg.trace_dir,
@@ -102,33 +165,75 @@ def _resolve_session_kwargs(
 
 
 @app.command()
-def doctor(molmo_url: MolmoUrlOpt = None) -> None:
-    """Check OS driver display geometry and MolmoPoint server connectivity."""
-    cfg = _load_config()
-    url = molmo_url or cfg.molmo_url
-    display = create_default_driver(config=cfg.driver).display_info()
-    molmo_ok = run_sync(MolmoPointHttpGrounder(base_url=url).health_check())
-    _echo_json(
-        {"display": display.model_dump(), "molmo_url": url, "molmo_reachable": molmo_ok},
-        indent=2,
-    )
+def doctor(
+    molmo_url: MolmoUrlOpt = None,
+    grounder_kind: GrounderKindOpt = None,
+    grounder_url: GrounderUrlOpt = None,
+    driver: DriverOpt = None,
+    adb_serial: AdbSerialOpt = None,
+) -> None:
+    """Check target driver display geometry (Windows/Android) and Grounder server connectivity."""
+    with _cli_guard():
+        cfg = _load_config()
+        resolved_driver_kind = driver or cfg.driver_kind
+        resolved_serial = adb_serial if adb_serial is not None else cfg.adb_serial
+        resolved_kind = grounder_kind or cfg.grounder_kind
+        resolved_url = (
+            grounder_url
+            or molmo_url
+            or (cfg.openai_grounder_url if resolved_kind == "openai" else cfg.molmo_url)
+        )
+
+        drv = create_driver(
+            resolved_driver_kind,
+            config=cfg.driver,
+            adb_serial=resolved_serial,
+            adb_path=cfg.adb_path,
+        )
+        display = drv.display_info()
+        grounder = create_grounder(cfg, kind=resolved_kind, base_url=resolved_url)
+        reachable = run_sync(grounder.health_check())
+        payload: dict[str, Any] = {
+            "driver": resolved_driver_kind,
+            "display": display.model_dump(),
+            "grounder_kind": resolved_kind,
+            "grounder_url": resolved_url,
+            "grounder_reachable": reachable,
+            "molmo_url": resolved_url if resolved_kind == "molmo" else cfg.molmo_url,
+            "molmo_reachable": reachable if resolved_kind == "molmo" else None,
+        }
+        if resolved_driver_kind == "android":
+            payload["adb_devices"] = [
+                d.model_dump() for d in list_adb_devices(adb_path=cfg.adb_path)
+            ]
+        _echo_json(payload, indent=2)
 
 
 @app.command()
 def screenshot(
     out: Annotated[Path, typer.Option("--out", "-o", help="Output PNG path.")] = Path("screen.png"),
+    driver: DriverOpt = None,
+    adb_serial: AdbSerialOpt = None,
 ) -> None:
-    """Capture the primary display screenshot to a PNG file."""
-    shot = Iris(config=_load_config()).screenshot()
-    out.parent.mkdir(parents=True, exist_ok=True)
-    shot.to_pil().save(out, format="PNG")
-    _echo_json({"saved": str(out), "width": shot.width, "height": shot.height})
+    """Capture the active display screenshot to a PNG file."""
+    with _cli_guard():
+        client = Iris(**_resolve_session_kwargs(driver_kind=driver, adb_serial=adb_serial))
+        shot = client.screenshot()
+        out.parent.mkdir(parents=True, exist_ok=True)
+        shot.to_pil().save(out, format="PNG")
+        _echo_json({"saved": str(out), "width": shot.width, "height": shot.height})
 
 
 @app.command()
 def ground(
     target: Annotated[str, typer.Argument(help="Natural-language UI element description.")],
     molmo_url: MolmoUrlOpt = None,
+    grounder_kind: GrounderKindOpt = None,
+    grounder_url: GrounderUrlOpt = None,
+    grounder_model: GrounderModelOpt = None,
+    grounder_preset: GrounderPresetOpt = None,
+    driver: DriverOpt = None,
+    adb_serial: AdbSerialOpt = None,
     cache_dir: CacheDirOpt = None,
     trace_dir: TraceDirOpt = None,
 ) -> None:
@@ -137,6 +242,12 @@ def ground(
         client = Iris(
             **_resolve_session_kwargs(
                 molmo_url=molmo_url,
+                grounder_kind=grounder_kind,
+                grounder_url=grounder_url,
+                grounder_model=grounder_model,
+                grounder_preset=grounder_preset,
+                driver_kind=driver,
+                adb_serial=adb_serial,
                 cache_dir=cache_dir,
                 trace_dir=trace_dir,
                 use_grounder=True,
@@ -166,7 +277,12 @@ def click(
         bool,
         typer.Option("--verify-change", help="Check pixel diff after clicking."),
     ] = False,
+    dry_run: DryRunOpt = False,
     molmo_url: MolmoUrlOpt = None,
+    grounder_kind: GrounderKindOpt = None,
+    grounder_url: GrounderUrlOpt = None,
+    driver: DriverOpt = None,
+    adb_serial: AdbSerialOpt = None,
     cache_dir: CacheDirOpt = None,
     trace_dir: TraceDirOpt = None,
 ) -> None:
@@ -175,6 +291,11 @@ def click(
         client = Iris(
             **_resolve_session_kwargs(
                 molmo_url=molmo_url,
+                grounder_kind=grounder_kind,
+                grounder_url=grounder_url,
+                driver_kind=driver,
+                adb_serial=adb_serial,
+                dry_run=dry_run,
                 cache_dir=cache_dir,
                 trace_dir=trace_dir,
                 use_grounder=True,
@@ -191,8 +312,16 @@ def type_cmd(
         str | None,
         typer.Option("--target", "-t", help="Optional element to click before typing."),
     ] = None,
-    paste: Annotated[bool, typer.Option("--paste", help="Use clipboard Ctrl+V mode.")] = False,
+    paste: Annotated[
+        bool,
+        typer.Option("--paste", help="Use clipboard/ADBKeyboard paste mode."),
+    ] = False,
+    dry_run: DryRunOpt = False,
     molmo_url: MolmoUrlOpt = None,
+    grounder_kind: GrounderKindOpt = None,
+    grounder_url: GrounderUrlOpt = None,
+    driver: DriverOpt = None,
+    adb_serial: AdbSerialOpt = None,
     cache_dir: CacheDirOpt = None,
 ) -> None:
     """Type Unicode text into the focused control (or click --target first)."""
@@ -200,6 +329,11 @@ def type_cmd(
         client = Iris(
             **_resolve_session_kwargs(
                 molmo_url=molmo_url,
+                grounder_kind=grounder_kind,
+                grounder_url=grounder_url,
+                driver_kind=driver,
+                adb_serial=adb_serial,
+                dry_run=dry_run,
                 cache_dir=cache_dir,
                 use_grounder=target is not None,
             )
@@ -209,11 +343,17 @@ def type_cmd(
 
 @app.command()
 def press(
-    keys: Annotated[str, typer.Argument(help="Key or chord, e.g. 'enter' or 'ctrl+s'.")],
+    keys: Annotated[str, typer.Argument(help="Key or chord, e.g. 'enter', 'ctrl+s', or 'back'.")],
+    dry_run: DryRunOpt = False,
+    driver: DriverOpt = None,
+    adb_serial: AdbSerialOpt = None,
 ) -> None:
     """Press a key or key chord."""
     with _cli_guard():
-        typer.echo(Iris(config=_load_config()).press(keys).model_dump_json())
+        client = Iris(
+            **_resolve_session_kwargs(driver_kind=driver, adb_serial=adb_serial, dry_run=dry_run)
+        )
+        typer.echo(client.press(keys).model_dump_json())
 
 
 @app.command()
@@ -224,12 +364,25 @@ def scroll(
         typer.Option("--target", "-t", help="Optional element to hover before scrolling."),
     ] = None,
     delta_x: Annotated[int, typer.Option("--delta-x", help="Horizontal scroll notches.")] = 0,
+    dry_run: DryRunOpt = False,
     molmo_url: MolmoUrlOpt = None,
+    grounder_kind: GrounderKindOpt = None,
+    grounder_url: GrounderUrlOpt = None,
+    driver: DriverOpt = None,
+    adb_serial: AdbSerialOpt = None,
 ) -> None:
     """Scroll vertically or horizontally."""
     with _cli_guard():
         client = Iris(
-            **_resolve_session_kwargs(molmo_url=molmo_url, use_grounder=target is not None)
+            **_resolve_session_kwargs(
+                molmo_url=molmo_url,
+                grounder_kind=grounder_kind,
+                grounder_url=grounder_url,
+                driver_kind=driver,
+                adb_serial=adb_serial,
+                dry_run=dry_run,
+                use_grounder=target is not None,
+            )
         )
         typer.echo(client.scroll(delta_y, target=target, delta_x=delta_x).model_dump_json())
 
@@ -238,10 +391,19 @@ def scroll(
 def see(
     condition: Annotated[str, typer.Argument(help="Visual condition.")],
     vision: VisionOpt = None,
+    driver: DriverOpt = None,
+    adb_serial: AdbSerialOpt = None,
 ) -> None:
     """Check whether a visual condition holds on screen (exit 0 if true, 1 if false)."""
     with _cli_guard(exit_code=2):
-        client = Iris(**_resolve_session_kwargs(vision=vision, require_vision=True))
+        client = Iris(
+            **_resolve_session_kwargs(
+                vision=vision,
+                driver_kind=driver,
+                adb_serial=adb_serial,
+                require_vision=True,
+            )
+        )
         satisfied = client.see(condition)
         _echo_json({"condition": condition, "satisfied": satisfied})
         if not satisfied:
@@ -252,10 +414,19 @@ def see(
 def expect(
     condition: Annotated[str, typer.Argument(help="Visual condition that must be true.")],
     vision: VisionOpt = None,
+    driver: DriverOpt = None,
+    adb_serial: AdbSerialOpt = None,
 ) -> None:
     """Assert that a visual condition is currently true."""
     with _cli_guard():
-        Iris(**_resolve_session_kwargs(vision=vision, require_vision=True)).expect(condition)
+        Iris(
+            **_resolve_session_kwargs(
+                vision=vision,
+                driver_kind=driver,
+                adb_serial=adb_serial,
+                require_vision=True,
+            )
+        ).expect(condition)
         _echo_json({"condition": condition, "passed": True})
 
 
@@ -263,12 +434,21 @@ def expect(
 def wait_for(
     condition: Annotated[str, typer.Argument(help="Visual condition to wait for.")],
     vision: VisionOpt = None,
+    driver: DriverOpt = None,
+    adb_serial: AdbSerialOpt = None,
     timeout: Annotated[float, typer.Option("--timeout", help="Timeout in seconds.")] = 10.0,
     interval: Annotated[float, typer.Option("--interval", help="Poll interval seconds.")] = 0.5,
 ) -> None:
     """Poll until a visual condition becomes true or time out."""
     with _cli_guard():
-        client = Iris(**_resolve_session_kwargs(vision=vision, require_vision=True))
+        client = Iris(
+            **_resolve_session_kwargs(
+                vision=vision,
+                driver_kind=driver,
+                adb_serial=adb_serial,
+                require_vision=True,
+            )
+        )
         client.wait_for(condition, timeout_s=timeout, poll_interval_s=interval)
         _echo_json({"condition": condition, "passed": True})
 
@@ -278,6 +458,12 @@ def act(
     goal: Annotated[str, typer.Argument(help="High-level natural-language task to execute.")],
     vision: VisionOpt = None,
     molmo_url: MolmoUrlOpt = None,
+    grounder_kind: GrounderKindOpt = None,
+    grounder_url: GrounderUrlOpt = None,
+    grounder_model: GrounderModelOpt = None,
+    grounder_preset: GrounderPresetOpt = None,
+    driver: DriverOpt = None,
+    adb_serial: AdbSerialOpt = None,
     use_grounder: Annotated[
         bool,
         typer.Option(
@@ -286,14 +472,22 @@ def act(
         ),
     ] = True,
     max_steps: Annotated[int, typer.Option("--max-steps", help="Maximum autonomous steps.")] = 15,
+    dry_run: DryRunOpt = False,
     cache_dir: CacheDirOpt = None,
     trace_dir: TraceDirOpt = None,
 ) -> None:
-    """Autonomously execute a multi-step desktop goal using Dual-Model or Single-Model mode."""
+    """Autonomously execute a multi-step GUI goal using Dual-Model or Single-Model mode."""
     with _cli_guard(exit_code=2):
         agent = Agent(
             **_resolve_session_kwargs(
                 molmo_url=molmo_url,
+                grounder_kind=grounder_kind,
+                grounder_url=grounder_url,
+                grounder_model=grounder_model,
+                grounder_preset=grounder_preset,
+                driver_kind=driver,
+                adb_serial=adb_serial,
+                dry_run=dry_run,
                 vision=vision,
                 cache_dir=cache_dir,
                 trace_dir=trace_dir,
@@ -301,7 +495,7 @@ def act(
                 require_vision=True,
             )
         )
-        result = agent.act(goal, max_steps=max_steps)
+        result = agent.act(goal, max_steps=max_steps, dry_run=dry_run)
         typer.echo(result.model_dump_json())
         if not result.succeeded:
             raise typer.Exit(code=1)

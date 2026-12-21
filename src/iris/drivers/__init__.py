@@ -1,12 +1,22 @@
-"""OS driver implementations and platform factory."""
+"""OS and mobile driver implementations and platform factory."""
 
 from __future__ import annotations
 
 import sys
 
-from iris.core.config import DriverConfig
+from iris.core.config import DriverConfig, DriverKind
 from iris.core.errors import UnsupportedPlatformError
 from iris.core.protocols import Driver
+from iris.drivers.android import (
+    AdbDevice,
+    AndroidDriver,
+    escape_adb_input_text,
+    list_adb_devices,
+    parse_adb_devices,
+    parse_wm_density,
+    parse_wm_size,
+    resolve_android_keycode,
+)
 from iris.drivers.base import assert_not_in_fail_safe_corner
 from iris.drivers.windows import WindowsDriver, resolve_virtual_key
 
@@ -20,9 +30,35 @@ def create_default_driver(config: DriverConfig | None = None) -> Driver:
     )
 
 
+def create_driver(
+    kind: DriverKind = "auto",
+    *,
+    config: DriverConfig | None = None,
+    adb_serial: str | None = None,
+    adb_path: str = "adb",
+) -> Driver:
+    """Create a concrete `Driver` for desktop (`auto`/`windows`) or mobile (`android`)."""
+    if kind == "auto":
+        return create_default_driver(config=config)
+    if kind == "windows":
+        return WindowsDriver(config=config)
+    if kind == "android":
+        return AndroidDriver(serial=adb_serial, adb_path=adb_path, config=config)
+    raise UnsupportedPlatformError(f"Unsupported driver kind: {kind!r}")
+
+
 __all__ = [
+    "AdbDevice",
+    "AndroidDriver",
     "WindowsDriver",
     "assert_not_in_fail_safe_corner",
     "create_default_driver",
+    "create_driver",
+    "escape_adb_input_text",
+    "list_adb_devices",
+    "parse_adb_devices",
+    "parse_wm_density",
+    "parse_wm_size",
+    "resolve_android_keycode",
     "resolve_virtual_key",
 ]

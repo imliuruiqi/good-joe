@@ -57,6 +57,7 @@ class _PlannedActionOutput(BaseModel):
 
     action: PlannedActionKind
     reasoning: str
+    reflection: str | None = None
     target_description: str | None = None
     secondary_target_description: str | None = None
     target_box: _Box1000 | None = None
@@ -82,7 +83,7 @@ _EXTRACT_INSTRUCTIONS = (
 )
 
 _PLAN_INSTRUCTIONS = (
-    "You are a pure-vision desktop automation planner. "
+    "You are a pure-vision GUI automation planner for desktop and mobile devices. "
     "Given the user's goal, action history, and current screenshot, decide the single "
     "best next action.\n"
     "Critical rules:\n"
@@ -95,8 +96,10 @@ _PLAN_INSTRUCTIONS = (
     "2. For `drag`, set both `target_description`/`target_box` (start) and "
     "`secondary_target_description`/`secondary_target_box` (end).\n"
     "3. Always set `expected_outcome` describing what visible change confirms success.\n"
-    "4. If the goal is already accomplished, emit action='finish' with `final_answer`.\n"
-    "5. If the goal is genuinely impossible or blocked, emit action='fail' with `reasoning`."
+    "4. If the previous step failed or was not verified (no screen change), set `reflection` "
+    "explaining why it did not take effect and adapt your approach instead of repeating it.\n"
+    "5. If the goal is already accomplished, emit action='finish' with `final_answer`.\n"
+    "6. If the goal is genuinely impossible or blocked, emit action='fail' with `reasoning`."
 )
 
 _VERIFY_INSTRUCTIONS = (
@@ -134,7 +137,13 @@ def _format_history(history: Sequence[StepRecord]) -> str:
             verify_part = f" verified={step.verified}"
             if step.verification_reason:
                 verify_part += f" ({step.verification_reason})"
-        lines.append(f"Step {step.step_index}: {res.kind}{target_part} -> {status}{verify_part}")
+        reflect_part = (
+            f" reflection={step.plan.reflection!r}"
+            if step.plan is not None and step.plan.reflection
+            else ""
+        )
+        entry = f"Step {step.step_index}: {res.kind}{target_part} -> {status}{verify_part}"
+        lines.append(f"{entry}{reflect_part}")
     return "\n".join(lines)
 
 
@@ -267,6 +276,7 @@ class PydanticAIVisionProvider:
             return PlannedAction(
                 action=out.action,
                 reasoning=out.reasoning,
+                reflection=out.reflection,
                 target_description=out.target_description,
                 secondary_target_description=out.secondary_target_description,
                 target_box=target_box,

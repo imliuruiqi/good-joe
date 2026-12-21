@@ -15,6 +15,10 @@ class FailSafeTriggeredError(DriverError):
     """Raised when the cursor enters the fail-safe corner during automation."""
 
 
+class HumanInterruptError(DriverError):
+    """Raised when a human interrupts automation (e.g., pressing Esc or moving the mouse)."""
+
+
 class ElevatedWindowError(DriverError):
     """Raised when targeting a higher-privilege window (e.g., Windows UAC/Admin)."""
 

@@ -253,6 +253,7 @@ class PlannedAction(BaseModel):
 
     action: PlannedActionKind
     reasoning: str
+    reflection: str | None = None
     target_description: str | None = None
     secondary_target_description: str | None = None
     target_box: NormalizedBox | None = None
@@ -367,6 +368,7 @@ class TraceEvent(BaseModel):
     usage: TokenUsage | None = None
     diff_ratio: float | None = Field(default=None, ge=0.0, le=1.0)
     reasoning: str | None = None
+    reflection: str | None = None
     expected_outcome: str | None = None
     verified: bool | None = None
     verification_reason: str | None = None

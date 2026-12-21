@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import time
 from collections.abc import Sequence
 from typing import Any, TypeVar
@@ -14,6 +15,7 @@ from iris.core.errors import (
     ElevatedWindowError,
     FailSafeTriggeredError,
     GroundingError,
+    HumanInterruptError,
     IrisError,
     MaxStepsExceededError,
     VisionError,
@@ -25,6 +27,7 @@ from iris.core.types import (
     GroundingResult,
     MouseButton,
     NormalizedPoint,
+    PixelPoint,
     PlannedAction,
     Screenshot,
     StepRecord,
@@ -40,7 +43,12 @@ from iris.trace.callsite import CallContext, call_scope, describe_component
 
 TModel = TypeVar("TModel", bound=BaseModel)
 
-_FATAL_AGENT_ERRORS = (FailSafeTriggeredError, ActionDeniedError, ElevatedWindowError)
+_FATAL_AGENT_ERRORS = (
+    FailSafeTriggeredError,
+    HumanInterruptError,
+    ActionDeniedError,
+    ElevatedWindowError,
+)
 
 
 class AsyncAgent:
@@ -320,28 +328,66 @@ class AsyncAgent:
     # Autonomous dual-model act() loop
     # -----------------------------------------------------------------------
 
-    async def _execute_plan(self, plan: PlannedAction) -> ActionResult:
+    async def _check_human_interrupt(self, last_cursor: PixelPoint | None) -> None:
+        """Abort immediately if the user pressed Escape or manually took over the mouse."""
+        driver = self._primitives.driver
+        driver_cfg = self._config.driver
+
+        if driver_cfg.abort_on_esc:
+            esc_fn = getattr(driver, "is_escape_pressed", None)
+            if callable(esc_fn) and bool(esc_fn()):
+                raise HumanInterruptError("Automation aborted: global Escape key pressed.")
+
+        if (
+            driver_cfg.detect_human_takeover
+            and last_cursor is not None
+            and getattr(driver, "supports_cursor_takeover", True)
+        ):
+            cur = await driver.cursor_position()
+            dist = math.hypot(cur.x - last_cursor.x, cur.y - last_cursor.y)
+            if dist >= driver_cfg.takeover_threshold_px:
+                raise HumanInterruptError(
+                    f"Automation aborted: human mouse takeover detected "
+                    f"(cursor moved {dist:.0f}px from ({last_cursor.x}, {last_cursor.y}) "
+                    f"to ({cur.x}, {cur.y}))."
+                )
+
+    async def _execute_plan(
+        self,
+        plan: PlannedAction,
+        *,
+        dry_run: bool = False,
+    ) -> ActionResult:
         action = plan.action
         planner_pt = plan.planner_point
         if action == "click":
             target = self._resolve_plan_target(plan)
-            return await self._primitives.click(target, hint=planner_pt, record_trace=False)
+            return await self._primitives.click(
+                target, hint=planner_pt, dry_run=dry_run, record_trace=False
+            )
         if action == "double_click":
             target = self._resolve_plan_target(plan)
-            return await self._primitives.double_click(target, hint=planner_pt, record_trace=False)
+            return await self._primitives.double_click(
+                target, hint=planner_pt, dry_run=dry_run, record_trace=False
+            )
         if action == "right_click":
             target = self._resolve_plan_target(plan)
-            return await self._primitives.right_click(target, hint=planner_pt, record_trace=False)
+            return await self._primitives.right_click(
+                target, hint=planner_pt, dry_run=dry_run, record_trace=False
+            )
         if action == "drag":
             start_target = self._resolve_plan_target(plan)
             end_target = self._resolve_secondary_target(plan)
-            return await self._primitives.drag(start_target, end_target, record_trace=False)
+            return await self._primitives.drag(
+                start_target, end_target, dry_run=dry_run, record_trace=False
+            )
         if action == "scroll":
             scroll_target = self._resolve_optional_target(plan)
             return await self._primitives.scroll(
                 plan.scroll_delta_y,
                 target=scroll_target,
                 hint=planner_pt,
+                dry_run=dry_run,
                 record_trace=False,
             )
         if action == "type_text":
@@ -352,12 +398,13 @@ class AsyncAgent:
                 plan.text,
                 target=type_target,
                 hint=planner_pt,
+                dry_run=dry_run,
                 record_trace=False,
             )
         if action == "press":
             if not plan.keys:
                 raise VisionError("Planned `press` action is missing `keys`.")
-            return await self._primitives.press(plan.keys, record_trace=False)
+            return await self._primitives.press(plan.keys, dry_run=dry_run, record_trace=False)
         if action == "wait":
             return await self._primitives.wait(plan.wait_seconds, record_trace=False)
         raise VisionError(f"Unsupported executable planned action: {action!r}")
@@ -510,6 +557,7 @@ class AsyncAgent:
                 timings=timings,
                 usage=step_usage,
                 reasoning=plan.reasoning,
+                reflection=plan.reflection,
                 expected_outcome=plan.expected_outcome,
                 verified=False,
                 verification_reason=str(error),
@@ -527,6 +575,7 @@ class AsyncAgent:
         max_steps: int = 15,
         max_consecutive_failures: int = 3,
         raise_on_max_steps: bool = False,
+        dry_run: bool | None = None,
     ) -> TaskResult:
         """Autonomously execute `goal` via Observe -> Plan -> Ground -> Act -> Verify loop.
 
@@ -534,6 +583,8 @@ class AsyncAgent:
         - Dual-model mode (`grounder` configured): Planner outputs semantic description + box;
           Grounder resolves exact coordinates and Trace records Planner-vs-Grounder drift.
         - Single-model mode (`grounder=None`): uses Planner's own `target_box`/`coarse_point`.
+        - Dry-run mode (`dry_run=True` or `config.dry_run=True`): runs Planner + Grounder + Trace
+          without injecting real mouse/keyboard/touch events.
         """
         if max_steps < 1:
             raise ValueError(f"max_steps must be >= 1, got {max_steps}")
@@ -542,25 +593,32 @@ class AsyncAgent:
                 "`agent.act()` requires a VisionProvider (e.g. PydanticAIVisionProvider)."
             )
         vision = self._primitives.vision
+        is_dry_run = self._config.dry_run if dry_run is None else dry_run
 
         base_prompt_ctx: dict[str, Any] = {
             "mode": "dual-model" if self._primitives.grounder is not None else "single-model",
             "vision_model": describe_component(vision),
             "grounder": describe_component(self._primitives.grounder),
             "max_steps": max_steps,
+            **({"dry_run": True} if is_dry_run else {}),
         }
 
         with call_scope(
             "agent.act",
             goal=goal,
-            call_args={"max_steps": max_steps},
+            call_args={
+                "max_steps": max_steps,
+                **({"dry_run": True} if is_dry_run else {}),
+            },
         ) as call_ctx:
             start_total = time.perf_counter()
             run_steps: list[StepRecord] = []
             total_usage = TokenUsage()
             consecutive_failures = 0
+            last_cursor: PixelPoint | None = None
 
             for _ in range(max_steps):
+                await self._check_human_interrupt(last_cursor)
                 step_start = time.perf_counter()
                 before = await self._primitives.screenshot()
                 step_prompt_ctx: dict[str, Any] = {
@@ -643,7 +701,7 @@ class AsyncAgent:
                     )
 
                 try:
-                    exec_result = await self._execute_plan(plan)
+                    exec_result = await self._execute_plan(plan, dry_run=is_dry_run)
                 except _FATAL_AGENT_ERRORS:
                     raise
                 except (GroundingError, VisionError, IrisError) as exc:
@@ -675,21 +733,37 @@ class AsyncAgent:
                     continue
 
                 consecutive_failures = 0
+                if not is_dry_run and getattr(
+                    self._primitives.driver, "supports_cursor_takeover", True
+                ):
+                    last_cursor = await self._primitives.driver.cursor_position()
+
                 verify_start = time.perf_counter()
-                after = await self._primitives.screenshot()
-                (
-                    verified,
-                    reason,
-                    screen_changed,
-                    diff_ratio,
-                    verify_usage,
-                ) = await self._verify_execution(
-                    vision=vision,
-                    plan=plan,
-                    result=exec_result,
-                    before=before,
-                    after=after,
-                )
+                verified: bool | None
+                reason: str | None
+                verify_usage: TokenUsage | None
+                if is_dry_run:
+                    after = before
+                    verified = True
+                    reason = "Dry run (action simulated, not injected)"
+                    screen_changed = False
+                    diff_ratio = 0.0
+                    verify_usage = None
+                else:
+                    after = await self._primitives.screenshot()
+                    (
+                        verified,
+                        reason,
+                        screen_changed,
+                        diff_ratio,
+                        verify_usage,
+                    ) = await self._verify_execution(
+                        vision=vision,
+                        plan=plan,
+                        result=exec_result,
+                        before=before,
+                        after=after,
+                    )
                 verify_ms = (time.perf_counter() - verify_start) * 1000.0
 
                 step_usage = plan_usage
@@ -753,6 +827,7 @@ class AsyncAgent:
                         usage=step_usage,
                         diff_ratio=diff_ratio,
                         reasoning=plan.reasoning,
+                        reflection=plan.reflection,
                         expected_outcome=plan.expected_outcome,
                         verified=verified,
                         verification_reason=reason,

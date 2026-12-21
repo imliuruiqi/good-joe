@@ -1,8 +1,8 @@
 # Iris 项目现状总结与下一阶段路线图（Session Handoff）
 
-> 更新时间：2026-12-19
+> 更新时间：2026-12-21
 > 仓库路径：`e:\projects\iris`
-> 质量门禁：`uv run ruff check .`（0 告警）、`uv run mypy src tests`（56 文件 `--strict` 零错误）、`uv run pytest -m "not integration"`（67/67 通过）
+> 质量门禁：`uv run ruff check .`（0 告警）、`uv run mypy src tests`（62 文件 `--strict` 零错误）、`uv run pytest -m "not integration"`（82/82 通过）
 
 ---
 
@@ -42,23 +42,20 @@
 
 ## 2. 下一步清晰行动计划
 
-### 🥇 Step 1（立即可做）：完成首次 Git Commit + 导出 6.6GB 预量化 Molmo 权重 + 跑通真机双模型 `act()`
-1. **固化基线**：当前仓库还没有首次提交（`git status` 全为未跟踪文件），建议先把现有全部里程碑代码与测试做一次干净的 `git commit`（注意 `.env` 已在 `.gitignore` 中排除）。
-2. **导出预量化权重**（如本地尚未导出到 NTFS 盘）：
-   ```bash
-   uv run iris quantize-molmo --model-path "\\wsl.localhost\Ubuntu-24.04\home\rqliu\models\MolmoPoint-GUI-8B" --out "E:\models\MolmoPoint-GUI-8B-bnb4"
-   ```
-3. **配置 `.env` 并跑通真机 `agent.act()` 多步闭环**：复制 `.env.example` 为 `.env`，填入 `GEMINI_API_KEY`（或 `OPENAI_API_KEY`）与 `IRIS_MOLMO_MODEL_PATH`，启动 `uv run iris serve-molmo --no-cpu-offload --dual-path-int4`，编写并跑通多步桌面任务集成测试（例如在可控沙盒或记事本中全自动完成“定位 → 输入中文 → 点击提交 → 视觉断言成功”），审查 Trace 标注图。
+### ✅ 已完成：Step 1 & Step 2 & Step 3（Android ADB 优先）
+- **Git 基线**：已建立 `main` 分支并遵循 Conventional Commits 规范提交。
+- **Step 2（日常使用与外部 Agent 核心体验）**：
+  - `dry_run=True` 预演模式（`IrisConfig.dry_run` / `agent.act(..., dry_run=True)` / CLI `--dry-run`），完整跑通 Planner + Grounder + Trace，不注入真实键鼠/触控。
+  - `PlannedAction.reflection` + `TraceEvent.reflection`（失败/无变化反思与历史注入）。
+  - `HumanInterruptError`：步骤间检测全局 `Esc` 中断与人工动鼠接管（桌面生效，触控设备自动跳过）。
+  - 可选点击前 Win32 透明红圈高亮提示（`IRIS_DRIVER__HIGHLIGHT_CLICKS=true`）。
+  - `IrisConfig` & CLI 原生支持 `OpenAIVisionGrounder`（`IRIS_GROUNDER_KIND=molmo|openai` / `--grounder-kind` / `--grounder-url` / `--grounder-model` / `--grounder-preset`）。
+- **Step 3 优先项：Android ADB Driver (`src/iris/drivers/android.py`)**：
+  - 零额外 Python 依赖，完整实现 `Driver` Protocol（`screencap -p` 截图与横竖屏自适应、`input tap` / 长按 / `input swipe` 拖拽与滚动、`input text` ASCII + ADBKeyboard `ADB_INPUT_B64` 中文输入、`input keyevent`/`keycombination` 含 `back`/`home`/`recent`）。
+  - 已接入 SDK 与 CLI：`--driver android`、`--adb-serial`、`IRIS_DRIVER_KIND=android`、`iris doctor --driver android`。
 
-### 🥈 Step 2：补齐面向日常使用与外部 Agent 的核心体验
-1. **吸收 Skydive / Freefall 实用特性**：
-   - `dry_run=True` 预演模式（完整执行 Planner + Grounder + Trace，不注入真实键鼠）。
-   - 步骤间检测**人工动鼠接管 / 全局 `Esc` 中断**。
-   - `PlannedAction` 增加 `reflection` 字段（反思上一步为什么没生效，减少多步卡死）。
-   - 可选点击前透明屏幕红圈高亮提示（Win32 Overlay）。
-2. **让 `IrisConfig` / CLI 原生支持 `OpenAIVisionGrounder`**：目前 `OpenAIVisionGrounder` 已可通过 Python SDK 使用，可补充 `IRIS_GROUNDER_KIND=molmo|openai` 配置项让 CLI 也能一键切换轻量化 GGUF/Ollama Grounder。
-
-### 🥉 Step 3：生态扩展（MCP Server & 跨平台）
-1. **MCP Server 封装**：把无状态原语（`screenshot` / `ground` / `click` / `type_text` / `press` / `see` / `extract`）封装为标准 MCP Server（`mcp` 已在环境依赖中），让 Claude Code / Antigravity 直接以原生 Tool 形式调用 Iris。
-2. **语义经验库（Experience Memory）**：沉淀成功任务的规划轨迹，与 `VisualPatchCache` 组成“高层路径 + 底层坐标”双层低成本加速。
-3. **跨平台 `Driver`**：扩展 `MacOSDriver` / `LinuxDriver` 及多显示器 / 单窗口作用域。
+### 🥇 下一步优先（Step 3 剩余项）
+1. **Android 真机/模拟器集成验证**：连接实体手机或模拟器，跑通 `uv run iris doctor --driver android`、`iris screenshot --driver android` 与双模型 `iris act --driver android ...`。
+2. **MCP Server 封装**：把无状态原语（`screenshot` / `ground` / `click` / `type_text` / `press` / `see` / `extract`）封装为标准 MCP Server，让 Claude Code / Antigravity 直接以原生 Tool 形式调用 Iris。
+3. **语义经验库（Experience Memory）**：沉淀成功任务的规划轨迹，与 `VisualPatchCache` 组成“高层路径 + 底层坐标”双层低成本加速。
+4. **其余跨平台 `Driver`**：扩展 `MacOSDriver` / `LinuxDriver` 及多显示器 / 单窗口作用域。

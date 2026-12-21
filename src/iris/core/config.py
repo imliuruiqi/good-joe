@@ -9,6 +9,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 VerificationPolicy = Literal["always", "on_no_change", "never"]
+GrounderKind = Literal["molmo", "openai"]
+DriverKind = Literal["auto", "windows", "android"]
+OpenAIGrounderPreset = Literal["holo15", "holo2", "ui_venus", "qwen_vl"]
 
 
 class FailSafeConfig(BaseModel):
@@ -28,6 +31,11 @@ class DriverConfig(BaseModel):
     fail_safe: FailSafeConfig = Field(default_factory=FailSafeConfig)
     post_action_delay_s: float = Field(default=0.05, ge=0.0)
     check_elevated_window: bool = True
+    abort_on_esc: bool = True
+    detect_human_takeover: bool = True
+    takeover_threshold_px: int = Field(default=80, ge=10)
+    highlight_clicks: bool = False
+    highlight_duration_ms: int = Field(default=220, ge=50, le=2000)
 
 
 class TraceConfig(BaseModel):
@@ -69,8 +77,17 @@ class IrisConfig(BaseSettings):
         frozen=True,
     )
 
+    grounder_kind: GrounderKind = "molmo"
     molmo_url: str = "http://localhost:8000"
     molmo_model_path: str = "allenai/MolmoPoint-GUI-8B"
+    openai_grounder_url: str = "http://localhost:8080/v1"
+    openai_grounder_model: str = "Hcompany/Holo1.5-3B"
+    openai_grounder_preset: OpenAIGrounderPreset = "holo15"
+    openai_grounder_api_key: str | None = None
+    driver_kind: DriverKind = "auto"
+    adb_serial: str | None = None
+    adb_path: str = "adb"
+    dry_run: bool = False
     vision_model: str | None = None
     cache_dir: Path | None = None
     trace_dir: Path | None = None

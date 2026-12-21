@@ -108,6 +108,13 @@ class AsyncPrimitives:
     def config(self) -> IrisConfig:
         return self._config
 
+    @property
+    def dry_run(self) -> bool:
+        return self._config.dry_run
+
+    def _is_dry_run(self, override: bool | None) -> bool:
+        return self._config.dry_run if override is None else override
+
     def _next_step(self) -> int:
         self._step_counter += 1
         return self._step_counter
@@ -223,9 +230,11 @@ class AsyncPrimitives:
         clicks: int = 1,
         hint: NormalizedPoint | None = None,
         verify_change: bool = False,
+        dry_run: bool | None = None,
         record_trace: bool = True,
     ) -> ActionResult:
         """Locate and click `target` (natural language or `NormalizedPoint`)."""
+        is_dry_run = self._is_dry_run(dry_run)
         kind: ActionKind = (
             "right_click"
             if button == "right"
@@ -235,7 +244,12 @@ class AsyncPrimitives:
         )
         with call_scope(
             f"iris.{kind}",
-            call_args={"button": button, "clicks": clicks, "verify_change": verify_change},
+            call_args={
+                "button": button,
+                "clicks": clicks,
+                "verify_change": verify_change,
+                **({"dry_run": True} if is_dry_run else {}),
+            },
         ) as call_ctx:
             start_t = time.perf_counter()
             step = self._next_step() if record_trace else 0
@@ -260,14 +274,20 @@ class AsyncPrimitives:
             await self._confirm_or_raise(
                 kind,
                 target_desc,
-                {"point": located.point.model_dump(), "button": button, "clicks": clicks},
+                {
+                    "point": located.point.model_dump(),
+                    "button": button,
+                    "clicks": clicks,
+                    "dry_run": is_dry_run,
+                },
             )
-            await self._driver.click(located.point, button=button, clicks=clicks)
+            if not is_dry_run:
+                await self._driver.click(located.point, button=button, clicks=clicks)
 
             after: Screenshot | None = None
             screen_changed: bool | None = None
             diff_ratio: float | None = None
-            if verify_change:
+            if verify_change and not is_dry_run:
                 after = await self._driver.screenshot()
                 diff = compare_screenshots(before, after)
                 screen_changed = diff.changed
@@ -306,6 +326,7 @@ class AsyncPrimitives:
                             "button": button,
                             "clicks": clicks,
                             "screen_changed": screen_changed,
+                            **({"dry_run": True} if is_dry_run else {}),
                         },
                     ),
                     screenshot=before,
@@ -325,6 +346,7 @@ class AsyncPrimitives:
                 details={
                     "button": button,
                     "clicks": clicks,
+                    **({"dry_run": True} if is_dry_run else {}),
                     **({"grounder_raw_text": located.raw_text} if located.raw_text else {}),
                 },
             )
@@ -335,6 +357,7 @@ class AsyncPrimitives:
         *,
         hint: NormalizedPoint | None = None,
         verify_change: bool = False,
+        dry_run: bool | None = None,
         record_trace: bool = True,
     ) -> ActionResult:
         """Double-click `target`."""
@@ -344,6 +367,7 @@ class AsyncPrimitives:
             clicks=2,
             hint=hint,
             verify_change=verify_change,
+            dry_run=dry_run,
             record_trace=record_trace,
         )
 
@@ -353,6 +377,7 @@ class AsyncPrimitives:
         *,
         hint: NormalizedPoint | None = None,
         verify_change: bool = False,
+        dry_run: bool | None = None,
         record_trace: bool = True,
     ) -> ActionResult:
         """Right-click `target`."""
@@ -362,6 +387,7 @@ class AsyncPrimitives:
             clicks=1,
             hint=hint,
             verify_change=verify_change,
+            dry_run=dry_run,
             record_trace=record_trace,
         )
 
@@ -372,9 +398,11 @@ class AsyncPrimitives:
         *,
         button: MouseButton = "left",
         duration_s: float = 0.25,
+        dry_run: bool | None = None,
         record_trace: bool = True,
     ) -> ActionResult:
         """Drag from `start` to `end`."""
+        is_dry_run = self._is_dry_run(dry_run)
         with call_scope("iris.drag", call_args={"button": button, "duration_s": duration_s}) as ctx:
             start_t = time.perf_counter()
             step = self._next_step() if record_trace else 0
@@ -396,14 +424,19 @@ class AsyncPrimitives:
             await self._confirm_or_raise(
                 "drag",
                 target_summary,
-                {"start": start_loc.point.model_dump(), "end": end_loc.point.model_dump()},
+                {
+                    "start": start_loc.point.model_dump(),
+                    "end": end_loc.point.model_dump(),
+                    "dry_run": is_dry_run,
+                },
             )
-            await self._driver.drag(
-                start_loc.point,
-                end_loc.point,
-                button=button,
-                duration_s=duration_s,
-            )
+            if not is_dry_run:
+                await self._driver.drag(
+                    start_loc.point,
+                    end_loc.point,
+                    button=button,
+                    duration_s=duration_s,
+                )
             elapsed_ms = (time.perf_counter() - start_t) * 1000.0
             if record_trace:
                 await self._tracer.record(
@@ -423,6 +456,7 @@ class AsyncPrimitives:
                         metadata={
                             "start": start_loc.point.model_dump(),
                             "end": end_loc.point.model_dump(),
+                            **({"dry_run": True} if is_dry_run else {}),
                         },
                     ),
                     screenshot=before,
@@ -435,7 +469,11 @@ class AsyncPrimitives:
                 grounding_source=start_loc.source,
                 latency_ms=elapsed_ms,
                 ground_ms=ground_ms,
-                details={"button": button, "duration_s": duration_s},
+                details={
+                    "button": button,
+                    "duration_s": duration_s,
+                    **({"dry_run": True} if is_dry_run else {}),
+                },
             )
 
     async def scroll(
@@ -445,9 +483,11 @@ class AsyncPrimitives:
         target: str | NormalizedPoint | None = None,
         delta_x: int = 0,
         hint: NormalizedPoint | None = None,
+        dry_run: bool | None = None,
         record_trace: bool = True,
     ) -> ActionResult:
         """Scroll vertically (`delta_y`: positive=up, negative=down) and/or horizontally."""
+        is_dry_run = self._is_dry_run(dry_run)
         with call_scope("iris.scroll", call_args={"delta_y": delta_y, "delta_x": delta_x}) as ctx:
             start_t = time.perf_counter()
             step = self._next_step() if record_trace else 0
@@ -475,9 +515,10 @@ class AsyncPrimitives:
             await self._confirm_or_raise(
                 "scroll",
                 target_desc,
-                {"delta_y": delta_y, "delta_x": delta_x},
+                {"delta_y": delta_y, "delta_x": delta_x, "dry_run": is_dry_run},
             )
-            await self._driver.scroll(delta_y, point=point, delta_x=delta_x)
+            if not is_dry_run:
+                await self._driver.scroll(delta_y, point=point, delta_x=delta_x)
             elapsed_ms = (time.perf_counter() - start_t) * 1000.0
             if record_trace:
                 await self._tracer.record(
@@ -496,7 +537,11 @@ class AsyncPrimitives:
                         grounding_source=source,
                         succeeded=True,
                         latency_ms=elapsed_ms,
-                        metadata={"delta_y": delta_y, "delta_x": delta_x},
+                        metadata={
+                            "delta_y": delta_y,
+                            "delta_x": delta_x,
+                            **({"dry_run": True} if is_dry_run else {}),
+                        },
                     ),
                     screenshot=before,
                 )
@@ -510,7 +555,11 @@ class AsyncPrimitives:
                 grounding_source=source,
                 latency_ms=elapsed_ms,
                 ground_ms=ground_ms,
-                details={"delta_y": delta_y, "delta_x": delta_x},
+                details={
+                    "delta_y": delta_y,
+                    "delta_x": delta_x,
+                    **({"dry_run": True} if is_dry_run else {}),
+                },
             )
 
     async def type_text(
@@ -521,9 +570,11 @@ class AsyncPrimitives:
         hint: NormalizedPoint | None = None,
         paste: bool = False,
         interval_s: float = 0.0,
+        dry_run: bool | None = None,
         record_trace: bool = True,
     ) -> ActionResult:
         """Type Unicode text, optionally clicking `target` first to focus it."""
+        is_dry_run = self._is_dry_run(dry_run)
         text_preview = text if len(text) <= 200 else f"{text[:197]}..."
         with call_scope(
             "iris.type_text",
@@ -538,7 +589,9 @@ class AsyncPrimitives:
             ground_ms = 0.0
             grounder_raw_text: str | None = None
             if target is not None:
-                click_res = await self.click(target, hint=hint, record_trace=record_trace)
+                click_res = await self.click(
+                    target, hint=hint, dry_run=is_dry_run, record_trace=record_trace
+                )
                 point = click_res.point
                 planner_point = click_res.planner_point
                 delta_px = click_res.planner_grounder_delta_px
@@ -553,9 +606,10 @@ class AsyncPrimitives:
             await self._confirm_or_raise(
                 "type_text",
                 target_desc,
-                {"text_length": len(text), "paste": paste},
+                {"text_length": len(text), "paste": paste, "dry_run": is_dry_run},
             )
-            await self._driver.type_text(text, paste=paste, interval_s=interval_s)
+            if not is_dry_run:
+                await self._driver.type_text(text, paste=paste, interval_s=interval_s)
             elapsed_ms = (time.perf_counter() - start_t) * 1000.0
             if record_trace:
                 await self._tracer.record(
@@ -578,7 +632,11 @@ class AsyncPrimitives:
                         grounding_source=source,
                         succeeded=True,
                         latency_ms=elapsed_ms,
-                        metadata={"text_length": len(text), "paste": paste},
+                        metadata={
+                            "text_length": len(text),
+                            "paste": paste,
+                            **({"dry_run": True} if is_dry_run else {}),
+                        },
                     )
                 )
             return ActionResult(
@@ -595,6 +653,7 @@ class AsyncPrimitives:
                     "text": text_preview,
                     "text_length": len(text),
                     "paste": paste,
+                    **({"dry_run": True} if is_dry_run else {}),
                     **({"grounder_raw_text": grounder_raw_text} if grounder_raw_text else {}),
                 },
             )
@@ -603,16 +662,19 @@ class AsyncPrimitives:
         self,
         keys: str | Sequence[str],
         *,
+        dry_run: bool | None = None,
         record_trace: bool = True,
     ) -> ActionResult:
         """Press a single key or key chord (e.g. `'ctrl+s'` or `['ctrl', 's']`)."""
+        is_dry_run = self._is_dry_run(dry_run)
         chord = parse_key_chord(keys)
         chord_str = "+".join(chord)
         with call_scope("iris.press", call_args={"keys": chord_str}) as call_ctx:
             start_t = time.perf_counter()
             step = self._next_step() if record_trace else 0
-            await self._confirm_or_raise("press", chord_str, {"keys": chord})
-            await self._driver.press(chord)
+            await self._confirm_or_raise("press", chord_str, {"keys": chord, "dry_run": is_dry_run})
+            if not is_dry_run:
+                await self._driver.press(chord)
             elapsed_ms = (time.perf_counter() - start_t) * 1000.0
             if record_trace:
                 await self._tracer.record(
@@ -627,7 +689,10 @@ class AsyncPrimitives:
                         target=chord_str,
                         succeeded=True,
                         latency_ms=elapsed_ms,
-                        metadata={"keys": chord},
+                        metadata={
+                            "keys": chord,
+                            **({"dry_run": True} if is_dry_run else {}),
+                        },
                     )
                 )
             return ActionResult(
@@ -635,7 +700,7 @@ class AsyncPrimitives:
                 succeeded=True,
                 target=chord_str,
                 latency_ms=elapsed_ms,
-                details={"keys": chord},
+                details={"keys": chord, **({"dry_run": True} if is_dry_run else {})},
             )
 
     async def wait(self, seconds: float, *, record_trace: bool = True) -> ActionResult:

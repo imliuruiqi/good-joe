@@ -18,6 +18,7 @@ from iris.core.config import DriverConfig
 from iris.core.errors import DriverError, ElevatedWindowError, UnsupportedPlatformError
 from iris.core.geometry import normalized_to_display_pixel, pixel_to_win32_absolute
 from iris.core.types import DisplayInfo, MouseButton, NormalizedPoint, PixelPoint, Screenshot
+from iris.drivers._win32_overlay import flash_click_highlight
 from iris.drivers._win32_types import (
     CF_UNICODETEXT,
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
@@ -304,6 +305,10 @@ class WindowsDriver:
             ),
         )
 
+    def is_escape_pressed(self) -> bool:
+        """Return True if the global Escape key is currently pressed."""
+        return bool(int(self._user32.GetAsyncKeyState(0x1B)) & 0x8000)
+
     def _guard_fail_safe(self) -> None:
         assert_not_in_fail_safe_corner(
             self._get_cursor_pos_sync(),
@@ -430,6 +435,12 @@ class WindowsDriver:
         self._guard_fail_safe()
         pixel = normalized_to_display_pixel(point, self.display_info())
         self._check_target_window_elevation(pixel)
+        if self._config.highlight_clicks:
+            flash_click_highlight(
+                pixel.x,
+                pixel.y,
+                duration_ms=self._config.highlight_duration_ms,
+            )
 
         down_flag, up_flag = resolve_button_flags(button)
         self._send_inputs([self._make_mouse_move(pixel)])

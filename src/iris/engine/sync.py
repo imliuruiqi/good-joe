@@ -31,12 +31,12 @@ from iris.core.types import (
     StepRecord,
     TaskResult,
 )
-from iris.drivers import create_default_driver
+from iris.drivers import create_driver
 from iris.engine.agent import AsyncAgent
 from iris.engine.memory import SlidingWindowMemory
 from iris.engine.primitives import AsyncPrimitives
+from iris.grounders import create_grounder
 from iris.grounders.cached import CachingGrounder
-from iris.grounders.molmo import MolmoPointHttpGrounder
 from iris.trace.local import LocalArtifactTracer
 from iris.vision.pydantic_ai import PydanticAIVisionProvider
 
@@ -66,10 +66,17 @@ def build_primitives(
 ) -> AsyncPrimitives:
     """Assemble an `AsyncPrimitives` instance from ergonomic configs or explicit Protocols."""
     resolved_config = config or IrisConfig()
-    resolved_driver = driver or create_default_driver(config=resolved_config.driver)
+    resolved_driver = driver or create_driver(
+        resolved_config.driver_kind,
+        config=resolved_config.driver,
+        adb_serial=resolved_config.adb_serial,
+        adb_path=resolved_config.adb_path,
+    )
 
     resolved_grounder: Grounder | None = (
-        MolmoPointHttpGrounder(base_url=grounder) if isinstance(grounder, str) else grounder
+        create_grounder(resolved_config, base_url=grounder)
+        if isinstance(grounder, str)
+        else grounder
     )
     resolved_cache: ActionCache | None = (
         VisualPatchCache(cache_dir=cache) if isinstance(cache, (str, Path)) else cache
@@ -316,6 +323,7 @@ class Agent(_SyncEngineBase[AsyncAgent]):
         max_steps: int = 15,
         max_consecutive_failures: int = 3,
         raise_on_max_steps: bool = False,
+        dry_run: bool | None = None,
     ) -> TaskResult:
         return run_sync(
             self._async.act(
@@ -323,6 +331,7 @@ class Agent(_SyncEngineBase[AsyncAgent]):
                 max_steps=max_steps,
                 max_consecutive_failures=max_consecutive_failures,
                 raise_on_max_steps=raise_on_max_steps,
+                dry_run=dry_run,
             )
         )
 
@@ -366,7 +375,7 @@ def get_default_session() -> Iris:
         load_dotenv(Path.cwd() / ".env")
         cfg = IrisConfig()
         _default_session = Iris(
-            grounder=cfg.molmo_url,
+            grounder=create_grounder(cfg),
             vision=cfg.vision_model,
             cache=cfg.cache_dir,
             tracer=cfg.trace_dir,
@@ -478,6 +487,7 @@ def act(
     max_steps: int = 15,
     max_consecutive_failures: int = 3,
     raise_on_max_steps: bool = False,
+    dry_run: bool | None = None,
 ) -> TaskResult:
     """Run a fresh stateless `act()` task using the default configured session components."""
     session = get_default_session().async_engine
@@ -494,5 +504,6 @@ def act(
             max_steps=max_steps,
             max_consecutive_failures=max_consecutive_failures,
             raise_on_max_steps=raise_on_max_steps,
+            dry_run=dry_run,
         )
     )
