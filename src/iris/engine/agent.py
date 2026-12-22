@@ -9,6 +9,12 @@ from typing import Any, TypeVar
 
 from pydantic import BaseModel
 
+from iris.cache.experience import (
+    LocalExperienceStore,
+    NoOpExperienceStore,
+    distill_experience_steps,
+    format_experiences_for_prompt,
+)
 from iris.core.config import IrisConfig
 from iris.core.errors import (
     ActionDeniedError,
@@ -21,10 +27,18 @@ from iris.core.errors import (
     MaxStepsExceededError,
     VisionError,
 )
-from iris.core.protocols import ConfirmationHook, Driver, Grounder, Tracer, VisionProvider
+from iris.core.protocols import (
+    ConfirmationHook,
+    Driver,
+    ExperienceStore,
+    Grounder,
+    Tracer,
+    VisionProvider,
+)
 from iris.core.types import (
     ActionKind,
     ActionResult,
+    ExperienceRecord,
     GroundingResult,
     MouseButton,
     NormalizedPoint,
@@ -70,6 +84,7 @@ class AsyncAgent:
         confirmation_hook: ConfirmationHook | None = None,
         config: IrisConfig | None = None,
         memory: SlidingWindowMemory | None = None,
+        experience_store: ExperienceStore | None = None,
     ) -> None:
         self._config = config or IrisConfig()
         self._primitives = AsyncPrimitives(
@@ -83,6 +98,16 @@ class AsyncAgent:
         self._memory = memory or SlidingWindowMemory(
             max_recent_screenshots=self._config.max_recent_screenshots
         )
+        if experience_store is not None:
+            self._experience_store: ExperienceStore = experience_store
+        elif self._config.experience_dir is not None:
+            self._experience_store = LocalExperienceStore(self._config.experience_dir)
+        else:
+            self._experience_store = NoOpExperienceStore()
+
+    @property
+    def experience_store(self) -> ExperienceStore:
+        return self._experience_store
 
     @property
     def primitives(self) -> AsyncPrimitives:
@@ -621,12 +646,19 @@ class AsyncAgent:
             )
         vision = self._primitives.vision
         is_dry_run = self._config.dry_run if dry_run is None else dry_run
+        driver_name = type(self._primitives.driver).__name__
+        past_experiences = await self._experience_store.retrieve(
+            goal, limit=2, driver_name=driver_name
+        )
+        exp_hint = format_experiences_for_prompt(past_experiences)
+        planner_goal = f"{goal}\n\n{exp_hint}" if exp_hint else goal
 
         base_prompt_ctx: dict[str, Any] = {
             "mode": "dual-model" if self._primitives.grounder is not None else "single-model",
             "vision_model": describe_component(vision),
             "grounder": describe_component(self._primitives.grounder),
             "max_steps": max_steps,
+            "experience_hits": len(past_experiences),
             **({"dry_run": True} if is_dry_run else {}),
         }
 
@@ -655,7 +687,7 @@ class AsyncAgent:
                 }
                 plan_start = time.perf_counter()
                 plan = await vision.plan_step(
-                    goal,
+                    planner_goal,
                     before,
                     self._memory.steps,
                     self._memory.recent_screenshots,
@@ -697,6 +729,17 @@ class AsyncAgent:
                     )
                     if expect is not None and not is_dry_run:
                         await self.expect(expect)
+                    if not is_dry_run and run_steps:
+                        distilled = distill_experience_steps(run_steps)
+                        if distilled:
+                            await self._experience_store.store(
+                                ExperienceRecord(
+                                    goal=goal,
+                                    driver_name=driver_name,
+                                    steps=distilled,
+                                    summary=summary,
+                                )
+                            )
                     return task_result
 
                 if plan.action == "fail":

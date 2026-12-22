@@ -11,6 +11,7 @@ from dotenv import load_dotenv
 from pydantic import BaseModel
 from pydantic_ai.models import Model
 
+from iris.cache.experience import LocalExperienceStore
 from iris.cache.visual import VisualPatchCache
 from iris.core.config import IrisConfig
 from iris.core.errors import IrisError
@@ -18,6 +19,7 @@ from iris.core.protocols import (
     ActionCache,
     ConfirmationHook,
     Driver,
+    ExperienceStore,
     Grounder,
     Tracer,
     VisionProvider,
@@ -114,6 +116,7 @@ def build_agent(
     vision: VisionProvider | str | Model | None = None,
     cache: ActionCache | Path | str | None = None,
     tracer: Tracer | Path | str | None = None,
+    experience: ExperienceStore | Path | str | None = None,
     confirmation_hook: ConfirmationHook | None = None,
     config: IrisConfig | None = None,
     memory: SlidingWindowMemory | None = None,
@@ -128,6 +131,9 @@ def build_agent(
         confirmation_hook=confirmation_hook,
         config=config,
     )
+    resolved_exp: ExperienceStore | None = (
+        LocalExperienceStore(experience) if isinstance(experience, (str, Path)) else experience
+    )
     return AsyncAgent(
         driver=primitives.driver,
         grounder=primitives.grounder,
@@ -136,6 +142,7 @@ def build_agent(
         confirmation_hook=confirmation_hook,
         config=primitives.config,
         memory=memory,
+        experience_store=resolved_exp,
     )
 
 
@@ -299,6 +306,7 @@ class Agent(_SyncEngineBase[AsyncAgent]):
         vision: VisionProvider | str | Model | None = None,
         cache: ActionCache | Path | str | None = None,
         tracer: Tracer | Path | str | None = None,
+        experience: ExperienceStore | Path | str | None = None,
         confirmation_hook: ConfirmationHook | None = None,
         config: IrisConfig | None = None,
         memory: SlidingWindowMemory | None = None,
@@ -309,6 +317,7 @@ class Agent(_SyncEngineBase[AsyncAgent]):
             vision=vision,
             cache=cache,
             tracer=tracer,
+            experience=experience,
             confirmation_hook=confirmation_hook,
             config=config,
             memory=memory,

@@ -93,6 +93,7 @@ class IrisConfig(BaseSettings):
     vision_thinking_budget: int | None = Field(default=None, ge=0)
     max_grounder_drift_ratio: float = Field(default=0.18, ge=0.0, le=1.0)
     cache_dir: Path | None = None
+    experience_dir: Path | None = None
     trace_dir: Path | None = None
 
     driver: DriverConfig = Field(default_factory=DriverConfig)

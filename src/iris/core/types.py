@@ -349,6 +349,31 @@ class TaskResult(BaseModel):
         return self
 
 
+class ExperienceStep(BaseModel):
+    """Compact semantic action distilled from a verified `act()` step for future reuse."""
+
+    model_config = ConfigDict(frozen=True)
+
+    action: PlannedActionKind
+    target_description: str | None = None
+    keys: list[str] = Field(default_factory=list)
+    scroll_delta_y: int = 0
+    expected_outcome: str | None = None
+
+
+class ExperienceRecord(BaseModel):
+    """Persisted trajectory of a successfully completed autonomous goal."""
+
+    model_config = ConfigDict(frozen=True)
+
+    goal: str
+    driver_name: str = "unknown"
+    steps: list[ExperienceStep] = Field(default_factory=list)
+    summary: str = ""
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    success_count: int = Field(default=1, ge=1)
+
+
 class SourceLine(BaseModel):
     """Single source-code line captured around a user Iris API callsite."""
 

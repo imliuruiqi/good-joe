@@ -2,7 +2,7 @@
 
 > 更新时间：2026-12-21
 > 仓库路径：`e:\projects\iris`
-> 质量门禁：`uv run ruff check .`（0 告警）、`uv run mypy src tests`（66 文件 `--strict` 零错误）、`uv run pytest -m "not integration"`（91/91 通过）
+> 质量门禁：`uv run ruff check .`（0 告警）、`uv run mypy src tests`（68 文件 `--strict` 零错误）、`uv run pytest -m "not integration"`（96/96 通过）
 
 ---
 
@@ -61,7 +61,10 @@
   - **可配 `IRIS_VISION_THINKING_BUDGET`**：支持直接控制 Gemini Thinking 预算（例如设为 `0` 砍掉 ~71% 思考 Token 损耗与显著降低规划延迟）。
   - **QA 断言语法**：支持 `agent.act(..., expect="...")` / CLI `--expect` / MCP `iris_expect` 与流式链式断言 `result.expect_succeeded()` / `result.expect_changed()`。
 
+- **Step 3：语义经验库（Experience Memory，`src/iris/cache/experience.py`）**：
+  - `ExperienceStore` Protocol + `LocalExperienceStore`（JSONL 持久化 + 中英双语词元/Bi-gram 相似度检索 + 按驱动隔离 + 成功次数累计），与 `VisualPatchCache` 组成“高层轨迹 + 底层坐标”双层低成本加速。
+  - 已接入 `AsyncAgent.act()`、`Agent`、`IrisConfig.experience_dir`（`IRIS_EXPERIENCE_DIR`）与 CLI `--experience-dir`。
+
 ### 🥇 下一步优先（Step 3 剩余项）
-1. **Android 真机/模拟器集成验证**：连接实体手机或模拟器，跑通 `uv run iris doctor --driver android`、`iris screenshot --driver android` 与双模型 `iris act --driver android ...`。
-2. **语义经验库（Experience Memory）**：沉淀成功任务的规划轨迹，与 `VisualPatchCache` 组成“高层路径 + 底层坐标”双层低成本加速。
-3. **其余跨平台 `Driver`**：扩展 `MacOSDriver` / `LinuxDriver` 及多显示器 / 单窗口作用域。
+1. **其余跨平台 `Driver`**：扩展 `MacOSDriver` / `LinuxDriver` 及多显示器 / 单窗口作用域。
+2. **游戏独占全屏截屏增强**：Windows 侧可选 DXGI Desktop Duplication 截屏后端，适配反作弊/独占全屏 DirectX 游戏。

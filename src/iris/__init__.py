@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-from iris.cache import NoOpActionCache, VisualPatchCache
+from iris.cache import (
+    LocalExperienceStore,
+    NoOpActionCache,
+    NoOpExperienceStore,
+    VisualPatchCache,
+)
 from iris.core import (
     ActionCache,
     ActionDeniedError,
@@ -17,6 +22,9 @@ from iris.core import (
     DriverKind,
     ElevatedWindowError,
     ExpectationFailedError,
+    ExperienceRecord,
+    ExperienceStep,
+    ExperienceStore,
     FailSafeConfig,
     FailSafeTriggeredError,
     Grounder,
@@ -122,6 +130,9 @@ __all__ = [
     "DriverKind",
     "ElevatedWindowError",
     "ExpectationFailedError",
+    "ExperienceRecord",
+    "ExperienceStep",
+    "ExperienceStore",
     "FailSafeConfig",
     "FailSafeTriggeredError",
     "Grounder",
@@ -134,11 +145,13 @@ __all__ = [
     "IrisConfig",
     "IrisError",
     "LocalArtifactTracer",
+    "LocalExperienceStore",
     "MaxStepsExceededError",
     "McpTransport",
     "MolmoPointHttpGrounder",
     "MouseButton",
     "NoOpActionCache",
+    "NoOpExperienceStore",
     "NoOpTracer",
     "NormalizedBox",
     "NormalizedPoint",

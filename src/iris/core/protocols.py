@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from iris.core.types import (
     ActionKind,
     DisplayInfo,
+    ExperienceRecord,
     GroundingResult,
     MouseButton,
     NormalizedPoint,
@@ -132,6 +133,29 @@ class ActionCache(Protocol):
 
     async def invalidate(self, key: str) -> None:
         """Remove a cached entry."""
+        ...
+
+
+@runtime_checkable
+class ExperienceStore(Protocol):
+    """Semantic experience memory storing verified multi-step trajectories for high-level reuse."""
+
+    async def retrieve(
+        self,
+        goal: str,
+        *,
+        limit: int = 2,
+        driver_name: str | None = None,
+    ) -> list[ExperienceRecord]:
+        """Return the most relevant past successful trajectories for `goal`."""
+        ...
+
+    async def store(self, record: ExperienceRecord) -> None:
+        """Persist a verified successful task trajectory."""
+        ...
+
+    async def clear(self) -> None:
+        """Remove all stored experience records."""
         ...
 
 

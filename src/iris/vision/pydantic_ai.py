@@ -93,13 +93,17 @@ _PLAN_INSTRUCTIONS = (
     "color, icon shape, and approximate screen location).\n"
     "   - `target_box`: the tight bounding box (ymin, xmin, ymax, xmax) in 0-1000 "
     "normalized coordinates (0=top/left, 1000=bottom/right).\n"
-    "2. For `drag`, set both `target_description`/`target_box` (start) and "
+    "2. For scrolling a page, feed, or settings list (especially on mobile/Android), ALWAYS use "
+    "action='scroll' (negative `scroll_delta_y` scrolls down to reveal lower content; positive "
+    "scrolls up) rather than `drag`, to avoid triggering OS edge/navigation gestures.\n"
+    "3. For `drag` (only when dragging a specific UI element like a slider or icon), set both "
+    "`target_description`/`target_box` (start) and "
     "`secondary_target_description`/`secondary_target_box` (end).\n"
-    "3. Always set `expected_outcome` describing what visible change confirms success.\n"
-    "4. If the previous step failed or was not verified (no screen change), set `reflection` "
+    "4. Always set `expected_outcome` describing what visible change confirms success.\n"
+    "5. If the previous step failed or was not verified (no screen change), set `reflection` "
     "explaining why it did not take effect and adapt your approach instead of repeating it.\n"
-    "5. If the goal is already accomplished, emit action='finish' with `final_answer`.\n"
-    "6. If the goal is genuinely impossible or blocked, emit action='fail' with `reasoning`."
+    "6. If the goal is already accomplished, emit action='finish' with `final_answer`.\n"
+    "7. If the goal is genuinely impossible or blocked, emit action='fail' with `reasoning`."
 )
 
 _VERIFY_INSTRUCTIONS = (

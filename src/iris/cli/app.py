@@ -484,27 +484,35 @@ def act(
     ] = None,
     dry_run: DryRunOpt = False,
     cache_dir: CacheDirOpt = None,
+    experience_dir: Annotated[
+        Path | None,
+        typer.Option(
+            "--experience-dir",
+            help="Semantic experience memory dir (default: IRIS_EXPERIENCE_DIR).",
+        ),
+    ] = None,
     trace_dir: TraceDirOpt = None,
 ) -> None:
     """Autonomously execute a multi-step GUI goal using Dual-Model or Single-Model mode."""
     with _cli_guard(exit_code=2):
-        agent = Agent(
-            **_resolve_session_kwargs(
-                molmo_url=molmo_url,
-                grounder_kind=grounder_kind,
-                grounder_url=grounder_url,
-                grounder_model=grounder_model,
-                grounder_preset=grounder_preset,
-                driver_kind=driver,
-                adb_serial=adb_serial,
-                dry_run=dry_run,
-                vision=vision,
-                cache_dir=cache_dir,
-                trace_dir=trace_dir,
-                use_grounder=use_grounder,
-                require_vision=True,
-            )
+        kwargs = _resolve_session_kwargs(
+            molmo_url=molmo_url,
+            grounder_kind=grounder_kind,
+            grounder_url=grounder_url,
+            grounder_model=grounder_model,
+            grounder_preset=grounder_preset,
+            driver_kind=driver,
+            adb_serial=adb_serial,
+            dry_run=dry_run,
+            vision=vision,
+            cache_dir=cache_dir,
+            trace_dir=trace_dir,
+            use_grounder=use_grounder,
+            require_vision=True,
         )
+        if experience_dir is not None:
+            kwargs["experience"] = experience_dir
+        agent = Agent(**kwargs)
         result = agent.act(goal, max_steps=max_steps, dry_run=dry_run, expect=expect)
         typer.echo(result.model_dump_json())
         if not result.succeeded:
