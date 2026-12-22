@@ -244,6 +244,7 @@ class AsyncPrimitives:
         button: MouseButton = "left",
         clicks: int = 1,
         hint: NormalizedPoint | None = None,
+        screenshot: Screenshot | None = None,
         verify_change: bool = False,
         dry_run: bool | None = None,
         record_trace: bool = True,
@@ -268,7 +269,7 @@ class AsyncPrimitives:
         ) as call_ctx:
             start_t = time.perf_counter()
             step = self._next_step() if record_trace else 0
-            before = await self._driver.screenshot()
+            before = screenshot or await self._driver.screenshot()
             ground_start = time.perf_counter()
             located, target_desc = await self._resolve_target(
                 target,
@@ -371,6 +372,7 @@ class AsyncPrimitives:
         target: str | NormalizedPoint,
         *,
         hint: NormalizedPoint | None = None,
+        screenshot: Screenshot | None = None,
         verify_change: bool = False,
         dry_run: bool | None = None,
         record_trace: bool = True,
@@ -381,6 +383,7 @@ class AsyncPrimitives:
             button="left",
             clicks=2,
             hint=hint,
+            screenshot=screenshot,
             verify_change=verify_change,
             dry_run=dry_run,
             record_trace=record_trace,
@@ -391,6 +394,7 @@ class AsyncPrimitives:
         target: str | NormalizedPoint,
         *,
         hint: NormalizedPoint | None = None,
+        screenshot: Screenshot | None = None,
         verify_change: bool = False,
         dry_run: bool | None = None,
         record_trace: bool = True,
@@ -401,6 +405,7 @@ class AsyncPrimitives:
             button="right",
             clicks=1,
             hint=hint,
+            screenshot=screenshot,
             verify_change=verify_change,
             dry_run=dry_run,
             record_trace=record_trace,
@@ -413,6 +418,7 @@ class AsyncPrimitives:
         *,
         button: MouseButton = "left",
         duration_s: float = 0.25,
+        screenshot: Screenshot | None = None,
         dry_run: bool | None = None,
         record_trace: bool = True,
     ) -> ActionResult:
@@ -421,7 +427,7 @@ class AsyncPrimitives:
         with call_scope("iris.drag", call_args={"button": button, "duration_s": duration_s}) as ctx:
             start_t = time.perf_counter()
             step = self._next_step() if record_trace else 0
-            before = await self._driver.screenshot()
+            before = screenshot or await self._driver.screenshot()
             ground_start = time.perf_counter()
             start_loc, start_desc = await self._resolve_target(
                 start, action_name="drag", screenshot=before
@@ -498,6 +504,7 @@ class AsyncPrimitives:
         target: str | NormalizedPoint | None = None,
         delta_x: int = 0,
         hint: NormalizedPoint | None = None,
+        screenshot: Screenshot | None = None,
         dry_run: bool | None = None,
         record_trace: bool = True,
     ) -> ActionResult:
@@ -506,7 +513,7 @@ class AsyncPrimitives:
         with call_scope("iris.scroll", call_args={"delta_y": delta_y, "delta_x": delta_x}) as ctx:
             start_t = time.perf_counter()
             step = self._next_step() if record_trace else 0
-            before = await self._driver.screenshot()
+            before = screenshot or await self._driver.screenshot()
             point: NormalizedPoint | None = None
             target_desc: str | None = None
             source = None
@@ -583,6 +590,7 @@ class AsyncPrimitives:
         *,
         target: str | NormalizedPoint | None = None,
         hint: NormalizedPoint | None = None,
+        screenshot: Screenshot | None = None,
         paste: bool = False,
         interval_s: float = 0.0,
         dry_run: bool | None = None,
@@ -605,7 +613,11 @@ class AsyncPrimitives:
             grounder_raw_text: str | None = None
             if target is not None:
                 click_res = await self.click(
-                    target, hint=hint, dry_run=is_dry_run, record_trace=record_trace
+                    target,
+                    hint=hint,
+                    screenshot=screenshot,
+                    dry_run=is_dry_run,
+                    record_trace=record_trace,
                 )
                 point = click_res.point
                 planner_point = click_res.planner_point

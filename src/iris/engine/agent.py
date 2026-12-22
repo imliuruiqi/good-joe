@@ -363,6 +363,7 @@ class AsyncAgent:
         self,
         plan: PlannedAction,
         *,
+        screenshot: Screenshot | None = None,
         dry_run: bool = False,
     ) -> ActionResult:
         action = plan.action
@@ -370,23 +371,39 @@ class AsyncAgent:
         if action == "click":
             target = self._resolve_plan_target(plan)
             return await self._primitives.click(
-                target, hint=planner_pt, dry_run=dry_run, record_trace=False
+                target,
+                hint=planner_pt,
+                screenshot=screenshot,
+                dry_run=dry_run,
+                record_trace=False,
             )
         if action == "double_click":
             target = self._resolve_plan_target(plan)
             return await self._primitives.double_click(
-                target, hint=planner_pt, dry_run=dry_run, record_trace=False
+                target,
+                hint=planner_pt,
+                screenshot=screenshot,
+                dry_run=dry_run,
+                record_trace=False,
             )
         if action == "right_click":
             target = self._resolve_plan_target(plan)
             return await self._primitives.right_click(
-                target, hint=planner_pt, dry_run=dry_run, record_trace=False
+                target,
+                hint=planner_pt,
+                screenshot=screenshot,
+                dry_run=dry_run,
+                record_trace=False,
             )
         if action == "drag":
             start_target = self._resolve_plan_target(plan)
             end_target = self._resolve_secondary_target(plan)
             return await self._primitives.drag(
-                start_target, end_target, dry_run=dry_run, record_trace=False
+                start_target,
+                end_target,
+                screenshot=screenshot,
+                dry_run=dry_run,
+                record_trace=False,
             )
         if action == "scroll":
             scroll_target = self._resolve_optional_target(plan)
@@ -394,6 +411,7 @@ class AsyncAgent:
                 plan.scroll_delta_y,
                 target=scroll_target,
                 hint=planner_pt,
+                screenshot=screenshot,
                 dry_run=dry_run,
                 record_trace=False,
             )
@@ -405,6 +423,7 @@ class AsyncAgent:
                 plan.text,
                 target=type_target,
                 hint=planner_pt,
+                screenshot=screenshot,
                 dry_run=dry_run,
                 record_trace=False,
             )
@@ -717,7 +736,9 @@ class AsyncAgent:
                     )
 
                 try:
-                    exec_result = await self._execute_plan(plan, dry_run=is_dry_run)
+                    exec_result = await self._execute_plan(
+                        plan, screenshot=before, dry_run=is_dry_run
+                    )
                 except _FATAL_AGENT_ERRORS:
                     raise
                 except (GroundingError, VisionError, IrisError) as exc:
