@@ -87,9 +87,11 @@ class IrisConfig(BaseSettings):
     driver_kind: DriverKind = "auto"
     adb_serial: str | None = None
     adb_path: str = "adb"
+    adb_server_port: int | None = Field(default=None, ge=1, le=65535)
     dry_run: bool = False
     vision_model: str | None = None
     vision_thinking_budget: int | None = Field(default=None, ge=0)
+    max_grounder_drift_ratio: float = Field(default=0.18, ge=0.0, le=1.0)
     cache_dir: Path | None = None
     trace_dir: Path | None = None
 

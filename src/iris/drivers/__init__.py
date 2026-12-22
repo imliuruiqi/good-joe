@@ -37,6 +37,7 @@ def create_driver(
     config: DriverConfig | None = None,
     adb_serial: str | None = None,
     adb_path: str = "adb",
+    adb_server_port: int | None = None,
 ) -> Driver:
     """Create a concrete `Driver` for desktop (`auto`/`windows`) or mobile (`android`)."""
     if kind == "auto":
@@ -44,7 +45,12 @@ def create_driver(
     if kind == "windows":
         return WindowsDriver(config=config)
     if kind == "android":
-        return AndroidDriver(serial=adb_serial, adb_path=adb_path, config=config)
+        return AndroidDriver(
+            serial=adb_serial,
+            adb_path=adb_path,
+            server_port=adb_server_port,
+            config=config,
+        )
     raise UnsupportedPlatformError(f"Unsupported driver kind: {kind!r}")
 
 

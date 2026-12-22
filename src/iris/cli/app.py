@@ -190,6 +190,7 @@ def doctor(
             config=cfg.driver,
             adb_serial=resolved_serial,
             adb_path=cfg.adb_path,
+            adb_server_port=cfg.adb_server_port,
         )
         display = drv.display_info()
         grounder = create_grounder(cfg, kind=resolved_kind, base_url=resolved_url)
@@ -205,7 +206,11 @@ def doctor(
         }
         if resolved_driver_kind == "android":
             payload["adb_devices"] = [
-                d.model_dump() for d in list_adb_devices(adb_path=cfg.adb_path)
+                d.model_dump()
+                for d in list_adb_devices(
+                    adb_path=cfg.adb_path,
+                    server_port=cfg.adb_server_port,
+                )
             ]
         _echo_json(payload, indent=2)
 
@@ -631,6 +636,17 @@ def mcp_cmd(
     port: Annotated[int, typer.Option("--port", "-p", help="HTTP/SSE bind port.")] = 8765,
     driver: DriverOpt = None,
     adb_serial: AdbSerialOpt = None,
+    adb_port: Annotated[
+        int | None,
+        typer.Option("--adb-port", help="Custom ADB server port (default: IRIS_ADB_SERVER_PORT)."),
+    ] = None,
+    use_grounder: Annotated[
+        bool,
+        typer.Option(
+            "--grounder/--no-grounder",
+            help="Use dedicated Grounder (default) or single-model Planner direct coords.",
+        ),
+    ] = True,
     grounder_kind: GrounderKindOpt = None,
     grounder_url: GrounderUrlOpt = None,
     grounder_model: GrounderModelOpt = None,
@@ -649,10 +665,12 @@ def mcp_cmd(
             port=port,
             driver_kind=driver,
             adb_serial=adb_serial,
+            adb_server_port=adb_port,
             grounder_kind=grounder_kind,
             grounder_url=grounder_url or molmo_url,
             grounder_model=grounder_model,
             grounder_preset=grounder_preset,
+            use_grounder=use_grounder,
             vision=vision,
             cache_dir=cache_dir,
             trace_dir=trace_dir,

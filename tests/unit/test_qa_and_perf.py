@@ -176,3 +176,20 @@ async def test_hold_key_and_new_mcp_qa_tools(
 
     closed = _tool_json(await server.call_tool("iris_close_app", {"process_name": "calc.exe"}))
     assert closed == {"process_name": "calc.exe", "closed": True}
+
+
+@pytest.mark.asyncio
+async def test_drift_guard_falls_back_to_planner_hint(
+    make_driver: DriverFactory,
+    make_grounder: GrounderFactory,
+) -> None:
+    driver = make_driver([make_screenshot(size=(1080, 2400))])
+    # Grounder drifts wildly to bottom-left (0.07, 0.99) while Planner hint is top-left (0.11, 0.08)
+    grounder = make_grounder(NormalizedPoint(x=0.07, y=0.99))
+    engine = AsyncPrimitives(driver=driver, grounder=grounder)
+    hint = NormalizedPoint(x=0.11, y=0.08)
+
+    res = await engine.click("Top-left back arrow", hint=hint)
+    assert res.point == hint
+    assert res.grounding_source == "direct"
+    assert "drift_guard fallback" in str(res.details.get("grounder_raw_text", ""))

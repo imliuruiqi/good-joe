@@ -175,12 +175,17 @@ def resolve_android_keycode(key: str) -> str:
     )
 
 
-def list_adb_devices(adb_path: str = "adb") -> list[AdbDevice]:
+def list_adb_devices(
+    adb_path: str = "adb",
+    *,
+    server_port: int | None = None,
+) -> list[AdbDevice]:
     """Synchronously list connected ADB devices."""
     resolved_adb = shutil.which(adb_path) or adb_path
+    cmd = [resolved_adb, *(["-P", str(server_port)] if server_port else []), "devices", "-l"]
     try:
         proc = subprocess.run(
-            [resolved_adb, "devices", "-l"],
+            cmd,
             capture_output=True,
             text=True,
             timeout=10.0,
@@ -192,7 +197,10 @@ def list_adb_devices(adb_path: str = "adb") -> list[AdbDevice]:
             "or set IRIS_ADB_PATH."
         ) from exc
     except subprocess.TimeoutExpired as exc:
-        raise DriverError("Timed out running `adb devices -l`.") from exc
+        raise DriverError(
+            "Timed out running `adb devices -l` (check if port 5037 is occupied; "
+            "set IRIS_ADB_SERVER_PORT / ANDROID_ADB_SERVER_PORT=5038 to use an alternate port)."
+        ) from exc
 
     if proc.returncode != 0:
         err = proc.stderr.strip()
@@ -218,12 +226,14 @@ class AndroidDriver:
         *,
         serial: str | None = None,
         adb_path: str = "adb",
+        server_port: int | None = None,
         config: DriverConfig | None = None,
         command_timeout_s: float = 15.0,
         long_press_ms: int = 600,
     ) -> None:
         self._adb_path = shutil.which(adb_path) or adb_path
         self._serial = serial
+        self._server_port = server_port
         self._config = config or DriverConfig()
         self._command_timeout_s = command_timeout_s
         self._long_press_ms = long_press_ms
@@ -238,7 +248,7 @@ class AndroidDriver:
         return self._serial
 
     def _resolve_default_serial(self) -> str:
-        devices = list_adb_devices(self._adb_path)
+        devices = list_adb_devices(self._adb_path, server_port=self._server_port)
         online = [d for d in devices if d.state == "device"]
         if not online:
             if devices:
@@ -260,7 +270,8 @@ class AndroidDriver:
         return online[0].serial
 
     def _base_cmd(self) -> list[str]:
-        return [self._adb_path, "-s", self.serial]
+        port_args = ["-P", str(self._server_port)] if self._server_port else []
+        return [self._adb_path, *port_args, "-s", self.serial]
 
     def _run_adb_sync(self, *args: str) -> bytes:
         cmd = [*self._base_cmd(), *args]

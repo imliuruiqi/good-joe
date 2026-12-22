@@ -71,6 +71,7 @@ def build_primitives(
         config=resolved_config.driver,
         adb_serial=resolved_config.adb_serial,
         adb_path=resolved_config.adb_path,
+        adb_server_port=resolved_config.adb_server_port,
     )
 
     resolved_grounder: Grounder | None = (

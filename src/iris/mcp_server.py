@@ -88,10 +88,12 @@ def create_mcp_server(
     config: IrisConfig | None = None,
     driver_kind: DriverKind | None = None,
     adb_serial: str | None = None,
+    adb_server_port: int | None = None,
     grounder_kind: GrounderKind | None = None,
     grounder_url: str | None = None,
     grounder_model: str | None = None,
     grounder_preset: OpenAIGrounderPreset | None = None,
+    use_grounder: bool = True,
     vision: str | None = None,
     cache_dir: Path | None = None,
     trace_dir: Path | None = None,
@@ -112,6 +114,8 @@ def create_mcp_server(
             updates["driver_kind"] = driver_kind
         if adb_serial is not None:
             updates["adb_serial"] = adb_serial
+        if adb_server_port is not None:
+            updates["adb_server_port"] = adb_server_port
         if grounder_kind is not None:
             updates["grounder_kind"] = grounder_kind
         if dry_run:
@@ -119,17 +123,21 @@ def create_mcp_server(
         if updates:
             cfg = cfg.model_copy(update=updates)
 
-        resolved_grounder = create_grounder(
-            cfg,
-            kind=grounder_kind,
-            base_url=grounder_url,
-            model=grounder_model,
-            preset=grounder_preset,
+        resolved_grounder = (
+            create_grounder(
+                cfg,
+                kind=grounder_kind,
+                base_url=grounder_url,
+                model=grounder_model,
+                preset=grounder_preset,
+            )
+            if use_grounder
+            else None
         )
         cached_primitives = build_primitives(
             grounder=resolved_grounder,
             vision=vision if vision is not None else cfg.vision_model,
-            cache=cache_dir if cache_dir is not None else cfg.cache_dir,
+            cache=(cache_dir if cache_dir is not None else cfg.cache_dir) if use_grounder else None,
             tracer=trace_dir if trace_dir is not None else cfg.trace_dir,
             config=cfg,
         )
@@ -165,7 +173,10 @@ def create_mcp_server(
         if isinstance(engine.driver, AndroidDriver):
             payload["adb_devices"] = [
                 d.model_dump(mode="json")
-                for d in list_adb_devices(adb_path=engine.config.adb_path)
+                for d in list_adb_devices(
+                    adb_path=engine.config.adb_path,
+                    server_port=engine.config.adb_server_port,
+                )
             ]
         return payload
 
@@ -433,10 +444,12 @@ def run_mcp_server(
     port: int = 8765,
     driver_kind: DriverKind | None = None,
     adb_serial: str | None = None,
+    adb_server_port: int | None = None,
     grounder_kind: GrounderKind | None = None,
     grounder_url: str | None = None,
     grounder_model: str | None = None,
     grounder_preset: OpenAIGrounderPreset | None = None,
+    use_grounder: bool = True,
     vision: str | None = None,
     cache_dir: Path | None = None,
     trace_dir: Path | None = None,
@@ -446,10 +459,12 @@ def run_mcp_server(
     server = create_mcp_server(
         driver_kind=driver_kind,
         adb_serial=adb_serial,
+        adb_server_port=adb_server_port,
         grounder_kind=grounder_kind,
         grounder_url=grounder_url,
         grounder_model=grounder_model,
         grounder_preset=grounder_preset,
+        use_grounder=use_grounder,
         vision=vision,
         cache_dir=cache_dir,
         trace_dir=trace_dir,

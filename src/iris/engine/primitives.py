@@ -164,6 +164,21 @@ class AsyncPrimitives:
             )
         grounder = self._require_grounder(action_name)
         located = await grounder.locate(screenshot, target, hint=hint)
+        max_drift = self._config.max_grounder_drift_ratio
+        if hint is not None and max_drift > 0.0:
+            norm_drift = math.hypot(located.point.x - hint.x, located.point.y - hint.y)
+            if norm_drift > max_drift:
+                located = GroundingResult(
+                    point=hint,
+                    box=located.box,
+                    confidence=located.confidence,
+                    source="direct",
+                    raw_text=(
+                        f"[drift_guard fallback: grounder=({located.point.x:.3f}, "
+                        f"{located.point.y:.3f}) drifted {norm_drift:.2f} > {max_drift:.2f}]"
+                    ),
+                    latency_ms=located.latency_ms,
+                )
         return located, target
 
     async def screenshot(self) -> Screenshot:
