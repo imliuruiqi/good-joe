@@ -432,17 +432,17 @@ class LocalArtifactTracer:
                 succeeded=event.succeeded,
             )
             annotated_path = self._run_dir / f"{prefix}.png"
-            annotated.save(annotated_path, format="PNG")
+            annotated.save(annotated_path, format="PNG", compress_level=1)
             artifacts["annotated_screenshot"] = annotated_path.name
 
             if self._save_raw:
                 raw_path = self._run_dir / f"{prefix}_raw.png"
-                screenshot.to_pil().save(raw_path, format="PNG")
+                screenshot.image.save(raw_path, format="PNG", compress_level=1)
                 artifacts["raw_screenshot"] = raw_path.name
 
         if after_screenshot is not None:
             after_path = self._run_dir / f"{prefix}_after.png"
-            after_screenshot.to_pil().save(after_path, format="PNG")
+            after_screenshot.image.save(after_path, format="PNG", compress_level=1)
             artifacts["after_screenshot"] = after_path.name
 
         enriched = event.model_copy(

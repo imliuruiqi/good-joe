@@ -197,6 +197,11 @@ def doctor(
         reachable = run_sync(grounder.health_check())
         payload: dict[str, Any] = {
             "driver": resolved_driver_kind,
+            **(
+                {"capture_backend": getattr(drv, "capture_backend", None)}
+                if hasattr(drv, "capture_backend")
+                else {}
+            ),
             "display": display.model_dump(),
             "grounder_kind": resolved_kind,
             "grounder_url": resolved_url,

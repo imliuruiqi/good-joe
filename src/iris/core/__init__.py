@@ -2,6 +2,7 @@
 
 from iris.core.config import (
     CacheConfig,
+    CaptureBackend,
     DriverConfig,
     DriverKind,
     FailSafeConfig,
@@ -73,6 +74,7 @@ __all__ = [
     "ActionKind",
     "ActionResult",
     "CacheConfig",
+    "CaptureBackend",
     "ConfirmationHook",
     "DisplayInfo",
     "Driver",

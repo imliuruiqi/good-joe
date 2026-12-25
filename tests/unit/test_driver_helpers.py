@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import numpy as np
 import pytest
+from pytest_mock import MockerFixture
 
 from iris.core.config import FailSafeConfig
 from iris.core.errors import DriverError, FailSafeTriggeredError
 from iris.core.protocols import Driver
 from iris.core.types import DisplayInfo, PixelPoint
+from iris.drivers._win32_capture import DxgiUnavailableError, WindowsScreenCapturer
 from iris.drivers.base import assert_not_in_fail_safe_corner
 from iris.drivers.windows import WindowsDriver, resolve_virtual_key
 
@@ -46,3 +49,26 @@ def test_resolve_virtual_key() -> None:
 def test_windows_driver_satisfies_protocol() -> None:
     driver = WindowsDriver()
     assert isinstance(driver, Driver)
+
+
+def test_windows_screen_capturer_auto_falls_back_to_gdi(mocker: MockerFixture) -> None:
+    mocker.patch(
+        "iris.drivers._win32_capture.DxgiCapturer",
+        side_effect=DxgiUnavailableError("no gpu"),
+    )
+    fake_rgb = np.zeros((100, 200, 3), dtype=np.uint8)
+    fake_geo = {"left": 0, "top": 0, "width": 200, "height": 100}
+    mocker.patch(
+        "iris.drivers._win32_capture.GdiMssCapturer.grab_rgb",
+        return_value=(fake_rgb, fake_geo),
+    )
+
+    cap = WindowsScreenCapturer(backend="auto")
+    img, geo = cap.capture_image()
+    assert img.size == (200, 100)
+    assert geo["width"] == 200
+    assert cap.active_backend == "gdi"
+
+    strict_cap = WindowsScreenCapturer(backend="dxgi")
+    with pytest.raises(DxgiUnavailableError):
+        strict_cap.capture_image()

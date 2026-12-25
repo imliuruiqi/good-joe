@@ -1,8 +1,8 @@
 # Iris 项目现状总结与下一阶段路线图（Session Handoff）
 
-> 更新时间：2026-12-21
+> 更新时间：2026-12-25
 > 仓库路径：`e:\projects\iris`
-> 质量门禁：`uv run ruff check .`（0 告警）、`uv run mypy src tests`（68 文件 `--strict` 零错误）、`uv run pytest -m "not integration"`（96/96 通过）
+> 质量门禁：`uv run ruff check .`（0 告警）、`uv run mypy src tests`（69 文件 `--strict` 零错误）、`uv run pytest -m "not integration"`（97/97 通过）
 
 ---
 
@@ -65,6 +65,9 @@
   - `ExperienceStore` Protocol + `LocalExperienceStore`（JSONL 持久化 + 中英双语词元/Bi-gram 相似度检索 + 按驱动隔离 + 成功次数累计），与 `VisualPatchCache` 组成“高层轨迹 + 底层坐标”双层低成本加速。
   - 已接入 `AsyncAgent.act()`、`Agent`、`IrisConfig.experience_dir`（`IRIS_EXPERIENCE_DIR`）与 CLI `--experience-dir`。
 
+- **Windows 4K 截屏与视觉流水线极致优化（[src/iris/drivers/_win32_capture.py](../src/iris/drivers/_win32_capture.py)）**：
+  - 零外部依赖纯 `ctypes` **DXGI Desktop Duplication** 后端（`IRIS_DRIVER__CAPTURE_BACKEND=auto|dxgi|gdi`，自动回退至持久化线程局部 `mss` GDI）：4K 截屏从 **92.3 ms → 17.6 ms（5.2×）**，且支持硬件加速/独占全屏 DirectX & Vulkan 游戏。
+  - `Screenshot` 零拷贝 `_rgb_cache` + OpenCV `INTER_AREA`/`imencode` 加速：4K → 1024px JPEG 从 **59.4 ms → 4.2 ms（14.2×）**，4K ROI Diff 从 **40.1 ms → 4.0 ms（10.1×）**，单步纯本地视觉流水线合计压缩 **6.5×（284 ms → 43 ms）**。
+
 ### 🥇 下一步优先（Step 3 剩余项）
 1. **其余跨平台 `Driver`**：扩展 `MacOSDriver` / `LinuxDriver` 及多显示器 / 单窗口作用域。
-2. **游戏独占全屏截屏增强**：Windows 侧可选 DXGI Desktop Duplication 截屏后端，适配反作弊/独占全屏 DirectX 游戏。

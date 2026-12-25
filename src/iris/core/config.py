@@ -11,6 +11,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 VerificationPolicy = Literal["always", "on_no_change", "never"]
 GrounderKind = Literal["molmo", "openai"]
 DriverKind = Literal["auto", "windows", "android"]
+CaptureBackend = Literal["auto", "dxgi", "gdi"]
 OpenAIGrounderPreset = Literal["holo15", "holo2", "ui_venus", "qwen_vl"]
 
 
@@ -29,6 +30,7 @@ class DriverConfig(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     fail_safe: FailSafeConfig = Field(default_factory=FailSafeConfig)
+    capture_backend: CaptureBackend = "auto"
     post_action_delay_s: float = Field(default=0.05, ge=0.0)
     check_elevated_window: bool = True
     abort_on_esc: bool = True

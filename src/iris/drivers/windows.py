@@ -11,13 +11,13 @@ from collections.abc import Sequence
 from ctypes import wintypes
 from typing import Any
 
-import mss
 from PIL import Image
 
 from iris.core.config import DriverConfig
 from iris.core.errors import DriverError, ElevatedWindowError, UnsupportedPlatformError
 from iris.core.geometry import normalized_to_display_pixel, pixel_to_win32_absolute
 from iris.core.types import DisplayInfo, MouseButton, NormalizedPoint, PixelPoint, Screenshot
+from iris.drivers._win32_capture import WindowsScreenCapturer
 from iris.drivers._win32_overlay import flash_click_highlight
 from iris.drivers._win32_types import (
     CF_UNICODETEXT,
@@ -83,6 +83,16 @@ class WindowsDriver:
         self._configure_win32_prototypes()
         self._enable_dpi_awareness()
         self._self_elevated: bool = self._is_current_process_elevated()
+        self._capturer = WindowsScreenCapturer(backend=self._config.capture_backend)
+
+    @property
+    def capture_backend(self) -> str:
+        """Return the active screen capture backend (`dxgi` or `gdi`)."""
+        return self._capturer.active_backend
+
+    def close(self) -> None:
+        """Release underlying DXGI/GDI capture resources."""
+        self._capturer.close()
 
     def _configure_win32_prototypes(self) -> None:
         self._user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(Win32Input), ctypes.c_int]
@@ -376,37 +386,30 @@ class WindowsDriver:
 
     def display_info(self) -> DisplayInfo:
         """Return primary monitor geometry and effective DPI scale factor."""
-        with mss.MSS() as sct:
-            if len(sct.monitors) < 2:
-                raise DriverError("No primary monitor detected by mss.")
-            mon = sct.monitors[1]
-            return DisplayInfo(
-                name="primary",
-                width=int(mon["width"]),
-                height=int(mon["height"]),
-                left=int(mon["left"]),
-                top=int(mon["top"]),
-                scale_factor=self._query_primary_scale_factor(),
-                is_primary=True,
-            )
+        mon = self._capturer.primary_monitor()
+        return DisplayInfo(
+            name="primary",
+            width=mon["width"],
+            height=mon["height"],
+            left=mon["left"],
+            top=mon["top"],
+            scale_factor=self._query_primary_scale_factor(),
+            is_primary=True,
+        )
 
     def _capture_sync(self) -> Screenshot:
-        with mss.MSS() as sct:
-            if len(sct.monitors) < 2:
-                raise DriverError("No primary monitor detected by mss.")
-            mon = sct.monitors[1]
-            raw = sct.grab(mon)
-            image = Image.frombytes("RGB", raw.size, raw.bgra, "raw", "BGRX")
-            display = DisplayInfo(
-                name="primary",
-                width=int(mon["width"]),
-                height=int(mon["height"]),
-                left=int(mon["left"]),
-                top=int(mon["top"]),
-                scale_factor=self._query_primary_scale_factor(),
-                is_primary=True,
-            )
-            return Screenshot(image=image, display=display)
+        rgb, mon = self._capturer.capture_rgb()
+        image = Image.fromarray(rgb, mode="RGB")
+        display = DisplayInfo(
+            name="primary",
+            width=mon["width"],
+            height=mon["height"],
+            left=mon["left"],
+            top=mon["top"],
+            scale_factor=self._query_primary_scale_factor(),
+            is_primary=True,
+        )
+        return Screenshot(image=image, display=display, _rgb_cache=rgb)
 
     async def screenshot(self) -> Screenshot:
         return await asyncio.to_thread(self._capture_sync)
