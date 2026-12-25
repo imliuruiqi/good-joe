@@ -14,9 +14,8 @@ src/iris/
 │   ├── geometry.py     # [0.0, 1.0] normalized <-> pixel <-> Win32 absolute transforms
 │   └── errors.py       # IrisError hierarchy (FailSafeTriggeredError, HumanInterruptError, ...)
 ├── drivers/            # OS & mobile execution backends
-│   ├── windows.py      # WindowsDriver: Per-Monitor DPI v2, 64-bit SendInput, Unicode/paste, Esc
-│   ├── _win32_capture.py # Pure-ctypes DXGI Desktop Duplication (~17ms 4K) + GDI mss fallback
-│   ├── _win32_overlay.py # Optional click-through translucent red click-highlight ring
+│   ├── windows/        # WindowsDriver package: driver.py (DPI v2, SendInput, Unicode/paste, Esc),
+│   │                   #   capture.py (pure-ctypes DXGI ~17ms 4K + GDI mss), overlay.py, win32_types.py
 │   ├── android.py      # Zero-dep AndroidDriver over ADB (screencap, tap/swipe, ADBKeyboard)
 │   └── process.py      # App/window lifecycle: launch_app, focus_window, is_process_running, close_process
 ├── grounders/          # UI coordinate locators

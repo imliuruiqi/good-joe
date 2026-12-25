@@ -17,9 +17,10 @@ from iris.core.config import DriverConfig
 from iris.core.errors import DriverError, ElevatedWindowError, UnsupportedPlatformError
 from iris.core.geometry import normalized_to_display_pixel, pixel_to_win32_absolute
 from iris.core.types import DisplayInfo, MouseButton, NormalizedPoint, PixelPoint, Screenshot
-from iris.drivers._win32_capture import WindowsScreenCapturer
-from iris.drivers._win32_overlay import flash_click_highlight
-from iris.drivers._win32_types import (
+from iris.drivers.base import assert_not_in_fail_safe_corner
+from iris.drivers.windows.capture import WindowsScreenCapturer
+from iris.drivers.windows.overlay import flash_click_highlight
+from iris.drivers.windows.win32_types import (
     CF_UNICODETEXT,
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
     ERROR_ACCESS_DENIED,
@@ -54,7 +55,6 @@ from iris.drivers._win32_types import (
     resolve_button_flags,
     resolve_virtual_key,
 )
-from iris.drivers.base import assert_not_in_fail_safe_corner
 
 
 class WindowsDriver:
