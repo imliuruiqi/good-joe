@@ -136,6 +136,9 @@ class Screenshot:
     display: DisplayInfo
     captured_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     _rgb_cache: NDArray[np.uint8] | None = field(default=None, repr=False, compare=False)
+    _jpeg_cache: dict[tuple[int, int], tuple[bytes, PixelSize]] = field(
+        default_factory=dict, repr=False, compare=False
+    )
 
     @property
     def width(self) -> int:
@@ -173,10 +176,15 @@ class Screenshot:
     def resize_jpeg(self, *, max_size: int, quality: int = 85) -> tuple[bytes, PixelSize]:
         """Resize preserving aspect ratio to fit within `max_size` and encode as JPEG.
 
-        Uses OpenCV `INTER_AREA` + `imencode` (~14x faster than PIL LANCZOS on 4K frames).
+        Uses OpenCV `INTER_AREA` + `imencode` (~14x faster than PIL LANCZOS on 4K frames)
+        and caches encoded results per `(max_size, quality)` on this `Screenshot` instance.
         """
         if max_size <= 0:
             raise ValueError(f"max_size must be positive, got {max_size}")
+        cache_key = (max_size, quality)
+        cached = self._jpeg_cache.get(cache_key)
+        if cached is not None:
+            return cached
         rgb = self.to_rgb_array()
         h, w = rgb.shape[:2]
         if w > max_size or h > max_size:
@@ -191,10 +199,14 @@ class Screenshot:
         bgr = cv2.cvtColor(resized, cv2.COLOR_RGB2BGR)
         ok, encoded = cv2.imencode(".jpg", bgr, [int(cv2.IMWRITE_JPEG_QUALITY), quality])
         if ok:
-            return encoded.tobytes(), PixelSize(width=new_w, height=new_h)
+            result = (encoded.tobytes(), PixelSize(width=new_w, height=new_h))
+            self._jpeg_cache[cache_key] = result
+            return result
         buf = BytesIO()
         Image.fromarray(resized).save(buf, format="JPEG", quality=quality)
-        return buf.getvalue(), PixelSize(width=new_w, height=new_h)
+        result = (buf.getvalue(), PixelSize(width=new_w, height=new_h))
+        self._jpeg_cache[cache_key] = result
+        return result
 
     def to_rgb_array(self) -> NDArray[np.uint8]:
         """Return a cached `(H, W, 3)` uint8 RGB NumPy array (avoids repeated 4K PIL copies)."""
@@ -459,6 +471,17 @@ class SourceLocation(BaseModel):
     snippet: list[SourceLine] = Field(default_factory=list)
 
 
+class BatchInfo(BaseModel):
+    """Metadata linking actions emitted together by a single Planner turn."""
+
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    index: int = Field(ge=0)
+    size: int = Field(ge=2)
+    planned_actions: list[str] = Field(default_factory=list)
+
+
 class TraceEvent(BaseModel):
     """Structured observability record written by a Tracer."""
 
@@ -472,6 +495,7 @@ class TraceEvent(BaseModel):
     goal: str | None = None
     action_args: dict[str, Any] = Field(default_factory=dict)
     source: SourceLocation | None = None
+    batch: BatchInfo | None = None
     target: str | None = None
     point: NormalizedPoint | None = None
     planner_point: NormalizedPoint | None = None

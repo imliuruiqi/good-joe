@@ -9,7 +9,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 VerificationPolicy = Literal["always", "on_no_change", "never"]
-GrounderKind = Literal["molmo", "openai"]
+GrounderKind = Literal["molmo", "molmo_local", "openai"]
+MolmoProfileKind = Literal["balanced", "fast", "turbo", "fp8"]
 DriverKind = Literal["auto", "windows", "android"]
 CaptureBackend = Literal["auto", "dxgi", "gdi"]
 OpenAIGrounderPreset = Literal["holo15", "holo2", "ui_venus", "qwen_vl"]
@@ -82,9 +83,10 @@ class IrisConfig(BaseSettings):
     )
 
     grounder_kind: GrounderKind = "molmo"
-    molmo_url: str = "http://localhost:8000"
+    molmo_url: str = "http://127.0.0.1:8000"
     molmo_model_path: str = "allenai/MolmoPoint-GUI-8B"
-    openai_grounder_url: str = "http://localhost:8080/v1"
+    molmo_profile: MolmoProfileKind = "turbo"
+    openai_grounder_url: str = "http://127.0.0.1:8080/v1"
     openai_grounder_model: str = "Hcompany/Holo1.5-3B"
     openai_grounder_preset: OpenAIGrounderPreset = "holo15"
     openai_grounder_api_key: str | None = None

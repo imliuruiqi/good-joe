@@ -100,6 +100,7 @@ from iris.engine import (
 )
 from iris.grounders import (
     CachingGrounder,
+    LocalMolmoGrounder,
     MolmoPointHttpGrounder,
     OpenAIVisionGrounder,
     ZoomInGrounder,
@@ -148,6 +149,7 @@ __all__ = [
     "IrisError",
     "LocalArtifactTracer",
     "LocalExperienceStore",
+    "LocalMolmoGrounder",
     "MaxStepsExceededError",
     "McpTransport",
     "MolmoPointHttpGrounder",

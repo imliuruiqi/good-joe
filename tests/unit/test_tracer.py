@@ -16,6 +16,7 @@ from typer.testing import CliRunner
 from iris.cli.app import app as cli_app
 from iris.core.protocols import Tracer
 from iris.core.types import (
+    BatchInfo,
     NormalizedBox,
     NormalizedPoint,
     Screenshot,
@@ -493,3 +494,81 @@ def test_annotate_screenshot_uses_floating_corner_pill_for_hidpi() -> None:
     assert annotated.getpixel((60, 36)) != (0, 0, 0)
     # Top-right corner remains completely untouched (no full-width black bar).
     assert annotated.getpixel((2500, 36)) == (0, 0, 0)
+
+
+def test_batch_action_sequence_summary_and_report(tmp_path: Path) -> None:
+    run_dir = tmp_path / "batch_run"
+    run_dir.mkdir()
+    planned = ['click: Search box', 'type_text: "iris"', 'press: enter']
+    events = [
+        TraceEvent(
+            step=1,
+            kind="click",
+            invocation_id="call_0001",
+            api="agent.act",
+            goal="Search iris",
+            batch=BatchInfo(id="call_0001:p1", index=0, size=3, planned_actions=planned),
+            target="Search box",
+            point=NormalizedPoint(x=0.3, y=0.2),
+            succeeded=True,
+            timings=StepTimings(plan_ms=800.0, ground_ms=120.0, act_ms=30.0, total_ms=950.0),
+            usage=TokenUsage(input_tokens=1000, output_tokens=80),
+        ),
+        TraceEvent(
+            step=2,
+            kind="type_text",
+            invocation_id="call_0001",
+            api="agent.act",
+            goal="Search iris",
+            batch=BatchInfo(id="call_0001:p1", index=1, size=3, planned_actions=planned),
+            action_args={"text": "iris"},
+            point=NormalizedPoint(x=0.3, y=0.2),
+            succeeded=True,
+            timings=StepTimings(plan_ms=0.0, act_ms=25.0, total_ms=25.0),
+        ),
+        TraceEvent(
+            step=3,
+            kind="press",
+            invocation_id="call_0001",
+            api="agent.act",
+            goal="Search iris",
+            batch=BatchInfo(id="call_0001:p1", index=2, size=3, planned_actions=planned),
+            action_args={"keys": ["enter"]},
+            succeeded=True,
+            timings=StepTimings(plan_ms=0.0, act_ms=15.0, verify_ms=10.0, total_ms=25.0),
+        ),
+        TraceEvent(
+            step=4,
+            kind="finish",
+            invocation_id="call_0001",
+            api="agent.act",
+            goal="Search iris",
+            succeeded=True,
+            timings=StepTimings(plan_ms=600.0, total_ms=600.0),
+        ),
+    ]
+    with (run_dir / "trace.jsonl").open("w", encoding="utf-8") as fh:
+        for ev in events:
+            fh.write(ev.model_dump_json() + "\n")
+
+    loaded = load_trace_events(run_dir)
+    assert loaded[0].batch is not None
+    assert loaded[0].batch.id == "call_0001:p1"
+    assert loaded[0].batch.index == 0
+    assert loaded[0].batch.size == 3
+    assert loaded[2].batch is not None and loaded[2].batch.index == 2
+    assert loaded[3].batch is None
+
+    summary = summarize_trace(loaded)
+    assert summary["step_count"] == 4
+    assert summary["plan_turns"] == 2
+    assert summary["batch_count"] == 1
+    assert summary["batched_steps"] == 3
+    assert summary["saved_plans"] == 2
+
+    md = generate_markdown_summary(run_dir).read_text(encoding="utf-8")
+    assert "**Plans:** 2 (−2 batched)" in md
+
+    report_html = generate_trace_report(run_dir).read_text(encoding="utf-8")
+    assert "call_0001:p1" in report_html
+    assert "Action Sequence" in report_html

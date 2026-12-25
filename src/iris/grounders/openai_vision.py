@@ -9,6 +9,7 @@ import json
 import re
 import time
 from typing import Any, Literal
+from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
@@ -88,6 +89,16 @@ def parse_grounding_xy(text: str) -> tuple[float, float] | None:
     return None
 
 
+def _normalize_local_http_url(base_url: str) -> str:
+    """Rewrite `http://localhost` to `http://127.0.0.1` to avoid Windows IPv6 fallback delay."""
+    cleaned = base_url.rstrip("/")
+    parsed = urlsplit(cleaned)
+    if parsed.scheme == "http" and parsed.hostname == "localhost":
+        netloc = f"127.0.0.1:{parsed.port}" if parsed.port is not None else "127.0.0.1"
+        return urlunsplit((parsed.scheme, netloc, parsed.path, parsed.query, parsed.fragment))
+    return cleaned
+
+
 def _chat_completions_url(base_url: str) -> str:
     stripped = base_url.rstrip("/")
     if stripped.endswith("/chat/completions"):
@@ -114,7 +125,7 @@ class OpenAIVisionGrounder:
 
     def __init__(
         self,
-        base_url: str = "http://localhost:8080/v1",
+        base_url: str = "http://127.0.0.1:8080/v1",
         *,
         model: str = "Hcompany/Holo1.5-3B",
         preset: GroundingPreset = "holo15",
@@ -129,7 +140,7 @@ class OpenAIVisionGrounder:
         client: httpx.AsyncClient | None = None,
     ) -> None:
         default_prompt, default_scale = _PRESET_DEFAULTS[preset]
-        self._base_url = base_url.rstrip("/")
+        self._base_url = _normalize_local_http_url(base_url)
         self._model = model
         self._preset = preset
         self._prompt_template = prompt_template or default_prompt
@@ -153,7 +164,8 @@ class OpenAIVisionGrounder:
             or self._owned_client.is_closed
             or self._owned_loop is not loop
         ):
-            self._owned_client = httpx.AsyncClient(timeout=self._timeout_s)
+            verify_ssl = not self._base_url.startswith("http://")
+            self._owned_client = httpx.AsyncClient(timeout=self._timeout_s, verify=verify_ssl)
             self._owned_loop = loop
         return self._owned_client
 

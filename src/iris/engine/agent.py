@@ -38,6 +38,7 @@ from iris.core.protocols import (
 from iris.core.types import (
     ActionKind,
     ActionResult,
+    BatchInfo,
     ExperienceRecord,
     GroundingResult,
     MouseButton,
@@ -565,6 +566,21 @@ class AsyncAgent:
             None,
         )
 
+    @staticmethod
+    def _format_batch_action(plan: PlannedAction) -> str:
+        if plan.text:
+            preview = plan.text if len(plan.text) <= 24 else f"{plan.text[:23]}…"
+            return f'{plan.action}: "{preview}"'
+        if plan.keys:
+            return f"{plan.action}: {'+'.join(plan.keys)}"
+        if plan.target_description:
+            return f"{plan.action}: {plan.target_description}"
+        if plan.scroll_delta_y:
+            return f"{plan.action}: Δy {plan.scroll_delta_y}"
+        if plan.action == "wait":
+            return f"{plan.action}: {plan.wait_seconds:.1f}s"
+        return plan.action
+
     async def _record_step_failure(
         self,
         *,
@@ -576,6 +592,7 @@ class AsyncAgent:
         total_ms: float,
         call_ctx: CallContext,
         prompt_context: dict[str, Any],
+        batch: BatchInfo | None = None,
     ) -> StepRecord:
         failed_kind: ActionKind = (
             "wait" if plan.action == "finish" or plan.action == "fail" else plan.action
@@ -606,6 +623,7 @@ class AsyncAgent:
                 goal=call_ctx.goal,
                 action_args=self._plan_action_args(plan),
                 source=call_ctx.source,
+                batch=batch,
                 target=plan.target_description,
                 planner_point=plan.planner_point,
                 box=plan.target_box,
@@ -682,10 +700,12 @@ class AsyncAgent:
             run_steps: list[StepRecord] = []
             total_usage = TokenUsage()
             consecutive_failures = 0
+            plan_turn = 0
             last_cursor: PixelPoint | None = None
 
             while len(run_steps) < max_steps:
                 await self._check_human_interrupt(last_cursor)
+                plan_turn += 1
                 step_start = time.perf_counter()
                 before = await self._primitives.screenshot()
                 step_prompt_ctx: dict[str, Any] = {
@@ -825,15 +845,27 @@ class AsyncAgent:
                 remaining_budget = max(1, max_steps - len(run_steps))
                 batch_plans: list[PlannedAction] = [plan]
                 for sub in plan.follow_up_actions[: min(4, remaining_budget - 1)]:
-                    batch_plans.append(
-                        sub.to_planned_action(
-                            reasoning=f"[batch follow-up] {plan.reasoning}",
-                        )
-                    )
+                    batch_plans.append(sub.to_planned_action(reasoning=plan.reasoning))
+
+                is_batch = len(batch_plans) > 1
+                batch_id = f"{call_ctx.invocation_id}:p{plan_turn}" if is_batch else None
+                batch_labels = (
+                    [self._format_batch_action(p) for p in batch_plans] if is_batch else []
+                )
 
                 prev_after: Screenshot | None = None
                 for batch_idx, sub_plan in enumerate(batch_plans):
                     is_last_in_batch = batch_idx == len(batch_plans) - 1
+                    step_batch = (
+                        BatchInfo(
+                            id=batch_id,
+                            index=batch_idx,
+                            size=len(batch_plans),
+                            planned_actions=batch_labels,
+                        )
+                        if batch_id is not None
+                        else None
+                    )
                     if batch_idx == 0:
                         sub_step_start = step_start
                         sub_before = before
@@ -854,13 +886,15 @@ class AsyncAgent:
                             **base_prompt_ctx,
                             "history_steps": len(self._memory.steps),
                             "recent_screenshots": len(self._memory.recent_screenshots),
-                            "batch_index": batch_idx,
-                            "batch_size": len(batch_plans),
                         }
 
                     try:
+                        # All actions in a batch are planned against static controls on the same
+                        # initial `before` frame. Grounding against `before` lets Screenshot JPEG
+                        # caching and Molmo KV-prefix caching hit across follow-up actions, while
+                        # `sub_before` still tracks the live frame for per-step diff verification.
                         exec_result = await self._execute_plan(
-                            sub_plan, screenshot=sub_before, dry_run=is_dry_run
+                            sub_plan, screenshot=before, dry_run=is_dry_run
                         )
                     except _FATAL_AGENT_ERRORS:
                         raise
@@ -876,6 +910,7 @@ class AsyncAgent:
                                 total_ms=(time.perf_counter() - sub_step_start) * 1000.0,
                                 call_ctx=call_ctx,
                                 prompt_context=sub_prompt_ctx,
+                                batch=step_batch,
                             )
                         )
                         if consecutive_failures >= max_consecutive_failures:
@@ -999,6 +1034,7 @@ class AsyncAgent:
                             goal=goal,
                             action_args=self._plan_action_args(sub_plan),
                             source=call_ctx.source,
+                            batch=step_batch,
                             target=enriched_result.target,
                             point=enriched_result.point,
                             planner_point=enriched_result.planner_point,
@@ -1018,7 +1054,6 @@ class AsyncAgent:
                             prompt_context=sub_prompt_ctx,
                             metadata={
                                 "screen_changed": screen_changed,
-                                **({"batch_index": batch_idx} if len(batch_plans) > 1 else {}),
                                 **enriched_result.details,
                             },
                         ),

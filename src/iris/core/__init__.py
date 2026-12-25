@@ -46,6 +46,7 @@ from iris.core.protocols import (
 from iris.core.types import (
     ActionKind,
     ActionResult,
+    BatchInfo,
     DisplayInfo,
     ExperienceRecord,
     ExperienceStep,
@@ -73,6 +74,7 @@ __all__ = [
     "ActionDeniedError",
     "ActionKind",
     "ActionResult",
+    "BatchInfo",
     "CacheConfig",
     "CaptureBackend",
     "ConfirmationHook",

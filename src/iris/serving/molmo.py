@@ -190,17 +190,22 @@ def check_local_molmo_dependencies(*, require_bitsandbytes: bool = True) -> None
         )
 
 
-def _decode_base64_image(image_base64: str) -> Image.Image:
-    try:
-        raw = base64.b64decode(image_base64, validate=True)
-    except (binascii.Error, ValueError) as exc:
-        raise ValueError(f"Invalid base64 image payload: {exc}") from exc
-
+def _decode_image_bytes(raw: bytes) -> Image.Image:
+    if not raw:
+        raise ValueError("Empty image payload.")
     try:
         with Image.open(BytesIO(raw)) as opened:
             return opened.convert("RGB")
     except (UnidentifiedImageError, OSError) as exc:
         raise ValueError(f"Unable to decode image bytes: {exc}") from exc
+
+
+def _decode_base64_image(image_base64: str) -> Image.Image:
+    try:
+        raw = base64.b64decode(image_base64, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ValueError(f"Invalid base64 image payload: {exc}") from exc
+    return _decode_image_bytes(raw)
 
 
 def _fuse_molmo_embeddings_and_lm_head(model: Any) -> None:
@@ -356,7 +361,7 @@ MOLMO_PROFILES: dict[MolmoProfile, MolmoProfileSettings] = {
 
 
 def resolve_molmo_profile(
-    profile: MolmoProfile = "balanced",
+    profile: MolmoProfile = "turbo",
     *,
     load_in_4bit: bool | None = None,
     cpu_offload: bool | None = None,
@@ -1185,7 +1190,7 @@ def create_molmo_app(
 ) -> Any:
     """Build the FastAPI app serving `/health`, `/predict`, `/stats`, and `/stats/reset`."""
     try:
-        from fastapi import FastAPI, HTTPException
+        from fastapi import FastAPI, HTTPException, Query, Request
     except ImportError as exc:
         raise GroundingError(
             "FastAPI is required to run `iris serve-molmo`. "
@@ -1301,6 +1306,76 @@ def create_molmo_app(
         logger.info("Server latency stats reset.")
         return metrics.snapshot(resolved_backend)
 
+    async def _run_predict(
+        *,
+        req_id: str,
+        prompt: str,
+        image: Image.Image,
+        max_new_tokens: int,
+        max_image_size: int,
+    ) -> MolmoPredictResponse:
+        metrics.in_flight += 1
+        t_queue = time.perf_counter()
+        try:
+            async with gpu_lock:
+                queue_wait_ms = (time.perf_counter() - t_queue) * 1000.0
+                try:
+                    result = await asyncio.to_thread(
+                        resolved_backend.predict,
+                        image,
+                        prompt,
+                        max_new_tokens=max_new_tokens,
+                        max_image_size=max_image_size,
+                    )
+                except Exception as exc:
+                    metrics.record_error(
+                        request_id=req_id,
+                        status=500,
+                        prompt=prompt,
+                        error=str(exc),
+                        queue_wait_ms=queue_wait_ms,
+                    )
+                    logger.exception(
+                        "[req=%s] 500 inference error | prompt=%r", req_id, prompt[:60]
+                    )
+                    raise HTTPException(status_code=500, detail=str(exc)) from exc
+        finally:
+            metrics.in_flight -= 1
+
+        metrics.record_success(
+            request_id=req_id,
+            prompt=prompt,
+            resp=result,
+            queue_wait_ms=queue_wait_ms,
+        )
+        extra = _EXTRA_HEADERS_CTX.get()
+        if extra is not None:
+            extra["X-Infer-Time-Ms"] = f"{result.infer_time_seconds * 1000.0:.2f}"
+            extra["X-Queue-Wait-Ms"] = f"{queue_wait_ms:.2f}"
+            extra["X-KV-Cache-Hit"] = "true" if result.kv_cache_hit else "false"
+
+        pts_preview = (
+            ", ".join(f"({p[2]:.1f},{p[3]:.1f})" for p in result.points[:3] if len(p) >= 4)
+            or "none"
+        )
+        logger.info(
+            "[req=%s] 200 | prompt=%r | img=%dx%d | kv=%s | pts=%d [%s] | "
+            "queue=%.1fms prep=%.1fms infer=%.1fms post=%.1fms total=%.1fms",
+            req_id,
+            prompt[:50],
+            result.image_size[0],
+            result.image_size[1],
+            "HIT" if result.kv_cache_hit else "MISS",
+            len(result.points),
+            pts_preview,
+            queue_wait_ms,
+            result.preprocess_time_seconds * 1000.0,
+            result.infer_time_seconds * 1000.0,
+            result.postprocess_time_seconds * 1000.0,
+            result.full_time_seconds * 1000.0,
+        )
+        return result
+
     @fastapi_app.post("/predict", response_model=MolmoPredictResponse)
     async def predict(req: MolmoPredictRequest) -> MolmoPredictResponse:
         req_id = _REQUEST_ID_CTX.get() or uuid.uuid4().hex[:8]
@@ -1326,67 +1401,57 @@ def create_molmo_app(
             logger.warning("[req=%s] 400 invalid image | err=%s", req_id, exc)
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-        metrics.in_flight += 1
-        t_queue = time.perf_counter()
-        try:
-            async with gpu_lock:
-                queue_wait_ms = (time.perf_counter() - t_queue) * 1000.0
-                try:
-                    result = await asyncio.to_thread(
-                        resolved_backend.predict,
-                        image,
-                        req.prompt,
-                        max_new_tokens=req.max_new_tokens,
-                        max_image_size=req.max_image_size,
-                    )
-                except Exception as exc:
-                    metrics.record_error(
-                        request_id=req_id,
-                        status=500,
-                        prompt=req.prompt,
-                        error=str(exc),
-                        queue_wait_ms=queue_wait_ms,
-                    )
-                    logger.exception(
-                        "[req=%s] 500 inference error | prompt=%r", req_id, req.prompt[:60]
-                    )
-                    raise HTTPException(status_code=500, detail=str(exc)) from exc
-        finally:
-            metrics.in_flight -= 1
-
-        metrics.record_success(
-            request_id=req_id,
+        return await _run_predict(
+            req_id=req_id,
             prompt=req.prompt,
-            resp=result,
-            queue_wait_ms=queue_wait_ms,
+            image=image,
+            max_new_tokens=req.max_new_tokens,
+            max_image_size=req.max_image_size,
         )
-        extra = _EXTRA_HEADERS_CTX.get()
-        if extra is not None:
-            extra["X-Infer-Time-Ms"] = f"{result.infer_time_seconds * 1000.0:.2f}"
-            extra["X-Queue-Wait-Ms"] = f"{queue_wait_ms:.2f}"
-            extra["X-KV-Cache-Hit"] = "true" if result.kv_cache_hit else "false"
 
-        pts_preview = (
-            ", ".join(f"({p[2]:.1f},{p[3]:.1f})" for p in result.points[:3] if len(p) >= 4)
-            or "none"
+    async def predict_binary(
+        request: Request,
+        prompt: str = Query(..., min_length=1),
+        max_new_tokens: int = Query(default=48, ge=1, le=2048),
+        max_image_size: int = Query(default=1024, ge=64, le=4096),
+    ) -> MolmoPredictResponse:
+        """Accept raw image bytes (`image/jpeg`/`image/png`) without base64/JSON overhead."""
+        req_id = _REQUEST_ID_CTX.get() or uuid.uuid4().hex[:8]
+        if not resolved_backend.is_loaded:
+            metrics.record_error(
+                request_id=req_id,
+                status=503,
+                prompt=prompt,
+                error="MolmoPoint model is not loaded yet.",
+            )
+            logger.warning("[req=%s] 503 model not loaded | prompt=%r", req_id, prompt[:60])
+            raise HTTPException(status_code=503, detail="MolmoPoint model is not loaded yet.")
+
+        raw_bytes = await request.body()
+        try:
+            image = await asyncio.to_thread(_decode_image_bytes, raw_bytes)
+        except ValueError as exc:
+            metrics.record_error(
+                request_id=req_id,
+                status=400,
+                prompt=prompt,
+                error=str(exc),
+            )
+            logger.warning("[req=%s] 400 invalid binary image | err=%s", req_id, exc)
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        return await _run_predict(
+            req_id=req_id,
+            prompt=prompt,
+            image=image,
+            max_new_tokens=max_new_tokens,
+            max_image_size=max_image_size,
         )
-        logger.info(
-            "[req=%s] 200 | prompt=%r | img=%dx%d | kv=%s | pts=%d [%s] | "
-            "queue=%.1fms prep=%.1fms infer=%.1fms post=%.1fms total=%.1fms",
-            req_id,
-            req.prompt[:50],
-            result.image_size[0],
-            result.image_size[1],
-            "HIT" if result.kv_cache_hit else "MISS",
-            len(result.points),
-            pts_preview,
-            queue_wait_ms,
-            result.preprocess_time_seconds * 1000.0,
-            result.infer_time_seconds * 1000.0,
-            result.postprocess_time_seconds * 1000.0,
-            result.full_time_seconds * 1000.0,
-        )
-        return result
+
+    # Resolve `Request` annotation at runtime (needed with `from __future__ import annotations`
+    # when FastAPI is lazily imported inside `create_molmo_app`).
+    predict_binary.__annotations__["request"] = Request
+    fastapi_app.post("/predict/binary", response_model=MolmoPredictResponse)(predict_binary)
 
     return fastapi_app
 
@@ -1406,6 +1471,7 @@ def run_molmo_server(
     compile_model: bool = False,
     warmup: bool = True,
     access_log: bool = False,
+    timeout_keep_alive: int = 60,
 ) -> None:
     """Start the uvicorn HTTP server hosting MolmoPoint-GUI-8B natively."""
     resolved_quant: QuantBackend = (
@@ -1432,5 +1498,6 @@ def run_molmo_server(
         port=port,
         reload=False,
         access_log=access_log,
+        timeout_keep_alive=timeout_keep_alive,
         log_config=_build_uvicorn_log_config(),
     )

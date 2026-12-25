@@ -8,12 +8,23 @@ import contextlib
 import math
 import time
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
 from iris.core.errors import GroundingError
 from iris.core.geometry import pixel_to_normalized
 from iris.core.types import GroundingResult, NormalizedPoint, Screenshot
+
+
+def _normalize_local_http_url(base_url: str) -> str:
+    """Rewrite `http://localhost` to `http://127.0.0.1` to avoid Windows IPv6 fallback delay."""
+    cleaned = base_url.rstrip("/")
+    parsed = urlsplit(cleaned)
+    if parsed.scheme == "http" and parsed.hostname == "localhost":
+        netloc = f"127.0.0.1:{parsed.port}" if parsed.port is not None else "127.0.0.1"
+        return urlunsplit((parsed.scheme, netloc, parsed.path, parsed.query, parsed.fragment))
+    return cleaned
 
 
 def _select_best_point(
@@ -39,21 +50,23 @@ class MolmoPointHttpGrounder:
 
     def __init__(
         self,
-        base_url: str = "http://localhost:8000",
+        base_url: str = "http://127.0.0.1:8000",
         *,
         max_image_size: int = 1024,
         max_new_tokens: int = 48,
         timeout_s: float = 120.0,
         jpeg_quality: int = 90,
         prompt_template: str = "Point to {target}",
+        binary_transport: bool = True,
         client: httpx.AsyncClient | None = None,
     ) -> None:
-        self._base_url = base_url.rstrip("/")
+        self._base_url = _normalize_local_http_url(base_url)
         self._max_image_size = max_image_size
         self._max_new_tokens = max_new_tokens
         self._timeout_s = timeout_s
         self._jpeg_quality = jpeg_quality
         self._prompt_template = prompt_template
+        self._use_binary = binary_transport
         self._external_client = client
         self._owned_client: httpx.AsyncClient | None = None
         self._owned_loop: asyncio.AbstractEventLoop | None = None
@@ -67,7 +80,9 @@ class MolmoPointHttpGrounder:
             or self._owned_client.is_closed
             or self._owned_loop is not loop
         ):
-            self._owned_client = httpx.AsyncClient(timeout=self._timeout_s)
+            # Skip loading OS/certifi SSL CA store (~480ms on Windows) for plain HTTP endpoints.
+            verify_ssl = not self._base_url.startswith("http://")
+            self._owned_client = httpx.AsyncClient(timeout=self._timeout_s, verify=verify_ssl)
             self._owned_loop = loop
         return self._owned_client
 
@@ -113,18 +128,33 @@ class MolmoPointHttpGrounder:
             max_size=self._max_image_size,
             quality=self._jpeg_quality,
         )
-        image_b64 = base64.b64encode(image_bytes).decode("ascii")
         prompt = self._prompt_template.format(target=target)
-        payload: dict[str, Any] = {
-            "prompt": prompt,
-            "image_base64": image_b64,
-            "max_new_tokens": self._max_new_tokens,
-            "max_image_size": self._max_image_size,
-        }
-
-        url = f"{self._base_url}/predict"
+        client = self._get_client()
+        url = (
+            f"{self._base_url}/predict/binary"
+            if self._use_binary
+            else f"{self._base_url}/predict"
+        )
         try:
-            resp = await self._get_client().post(url, json=payload, timeout=self._timeout_s)
+            if self._use_binary:
+                resp = await client.post(
+                    url,
+                    params={
+                        "prompt": prompt,
+                        "max_new_tokens": self._max_new_tokens,
+                        "max_image_size": self._max_image_size,
+                    },
+                    content=image_bytes,
+                    headers={"Content-Type": "image/jpeg"},
+                    timeout=self._timeout_s,
+                )
+                if resp.status_code in (404, 405):
+                    # Older server without `/predict/binary`: fall back to JSON+base64.
+                    self._use_binary = False
+                    url = f"{self._base_url}/predict"
+                    resp = await self._post_json(client, url, prompt, image_bytes)
+            else:
+                resp = await self._post_json(client, url, prompt, image_bytes)
             resp.raise_for_status()
             data: dict[str, Any] = resp.json()
         except httpx.HTTPError as exc:
@@ -168,3 +198,19 @@ class MolmoPointHttpGrounder:
             raw_text=str(raw_text) if raw_text is not None else None,
             latency_ms=elapsed_ms,
         )
+
+    async def _post_json(
+        self,
+        client: httpx.AsyncClient,
+        url: str,
+        prompt: str,
+        image_bytes: bytes,
+    ) -> httpx.Response:
+        image_b64 = base64.b64encode(image_bytes).decode("ascii")
+        payload: dict[str, Any] = {
+            "prompt": prompt,
+            "image_base64": image_b64,
+            "max_new_tokens": self._max_new_tokens,
+            "max_image_size": self._max_image_size,
+        }
+        return await client.post(url, json=payload, timeout=self._timeout_s)

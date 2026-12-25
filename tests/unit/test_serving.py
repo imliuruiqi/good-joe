@@ -88,6 +88,25 @@ async def test_molmo_server_handles_unloaded_and_invalid_image(mocker: MockerFix
         )
         assert bad.status_code == 400
 
+        bad_bin = await client.post(
+            "/predict/binary",
+            params={"prompt": "Point to x"},
+            content=b"not-an-image",
+            headers={"Content-Type": "image/jpeg"},
+        )
+        assert bad_bin.status_code == 400
+
+        buf = BytesIO()
+        Image.new("RGB", (64, 64), color=(10, 20, 30)).save(buf, format="JPEG")
+        ok_bin = await client.post(
+            "/predict/binary",
+            params={"prompt": "Point to x", "max_new_tokens": 32, "max_image_size": 512},
+            content=buf.getvalue(),
+            headers={"Content-Type": "image/jpeg"},
+        )
+        assert ok_bin.status_code == 200
+        assert ok_bin.json()["points"] == [[1.0, 0.0, 512.0, 288.0]]
+
 
 def test_check_local_molmo_dependencies_reports_missing_packages(mocker: MockerFixture) -> None:
     mocker.patch.object(importlib.util, "find_spec", return_value=None)
@@ -96,6 +115,9 @@ def test_check_local_molmo_dependencies_reports_missing_packages(mocker: MockerF
 
 
 def test_cli_serve_molmo_help_and_invocation(mocker: MockerFixture) -> None:
+    from iris.core.config import IrisConfig
+
+    mocker.patch("iris.cli.app._load_config", return_value=IrisConfig(_env_file=None))
     runner = CliRunner()
     help_res = runner.invoke(cli_app, ["serve-molmo", "--help"])
     assert help_res.exit_code == 0
@@ -116,8 +138,8 @@ def test_cli_serve_molmo_help_and_invocation(mocker: MockerFixture) -> None:
         cpu_offload=False,
         max_crops=6,
         early_stop=True,
-        dual_path_int4=False,
-        kv_prefix_cache=False,
+        dual_path_int4=True,
+        kv_prefix_cache=True,
         quant_backend="none",
         compile_model=False,
     )

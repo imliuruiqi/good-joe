@@ -704,6 +704,55 @@
   .call-children { margin-left: 14px; padding-left: 4px; }
   .call-group.collapsed .call-children { display: none; }
 
+  .batch-cluster {
+    margin: 4px 6px 6px 4px;
+    padding: 3px 0 3px 6px;
+    border-left: 2px solid var(--accent);
+    border-radius: 0 8px 8px 0;
+    background: var(--accent-soft);
+  }
+
+  .batch-cluster-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 2px 8px 3px 4px;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: var(--accent);
+  }
+
+  .batch-cluster .step-item {
+    margin: 1px 4px 1px 0;
+    padding: 6px 8px;
+  }
+
+  .batch-pill {
+    display: inline-flex;
+    align-items: center;
+    height: 16px;
+    padding: 0 5px;
+    border-radius: 999px;
+    font-size: 9.5px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    background: var(--accent-soft);
+    color: var(--accent);
+    flex-shrink: 0;
+  }
+
+  .step-item.active .batch-pill {
+    background: rgba(255, 255, 255, 0.72);
+    color: var(--surface-selected-ink);
+  }
+
+  [data-theme="dark"] .step-item.active .batch-pill {
+    background: rgba(138, 180, 248, 0.22);
+    color: var(--accent);
+  }
+
   .step-item {
     margin: 2px 8px;
     padding: 8px 10px;
@@ -1030,6 +1079,123 @@
     width: 26px;
     height: 26px;
     display: block;
+  }
+
+  .pin-batch-seq {
+    position: absolute;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 4px;
+    border-radius: 999px;
+    transform: translate(-50%, -50%);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    background: var(--surface);
+    color: var(--accent);
+    border: 1.5px solid var(--accent);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22);
+    opacity: 0.78;
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  .pin-batch-seq.is-fail {
+    color: var(--danger);
+    border-color: var(--danger);
+  }
+
+  .pin-batch-seq.is-current {
+    transform: translate(6px, -20px);
+    min-width: 16px;
+    height: 16px;
+    font-size: 9.5px;
+    background: var(--accent);
+    color: #FFFFFF;
+    border-color: #FFFFFF;
+    opacity: 1;
+    z-index: 3;
+  }
+
+  .pin-batch-seq.is-current.is-fail {
+    background: var(--danger);
+  }
+
+  .batch-seq-list {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin-top: 8px;
+  }
+
+  .batch-seq-item {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    width: 100%;
+    padding: 5px 8px;
+    border-radius: 7px;
+    border: 1px solid var(--border-subtle);
+    background: var(--surface);
+    color: var(--text-2);
+    font-size: 11.5px;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s;
+  }
+
+  .batch-seq-item:hover:not(:disabled) {
+    background: var(--surface-hover);
+    border-color: var(--border);
+  }
+
+  .batch-seq-item.is-current {
+    background: var(--surface-selected);
+    border-color: var(--accent);
+    color: var(--surface-selected-ink);
+    font-weight: 500;
+  }
+
+  .batch-seq-item.is-skipped {
+    opacity: 0.56;
+    cursor: default;
+    border-style: dashed;
+  }
+
+  .batch-seq-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 600;
+    background: var(--surface-hover);
+    color: var(--text-2);
+    flex-shrink: 0;
+  }
+
+  .batch-seq-item.is-current .batch-seq-num {
+    background: var(--accent);
+    color: #FFFFFF;
+  }
+
+  .batch-seq-label {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .batch-seq-tag {
+    font-size: 10px;
+    color: var(--text-3);
+    flex-shrink: 0;
   }
 
   .pin-ripple {
@@ -2030,9 +2196,14 @@ function renderKPIs() {
 
   const totalSteps = Number(s.step_count || 0);
   const okSteps = Number(s.succeeded_count || 0);
+  const planTurns = Number(s.plan_turns || 0);
+  const savedPlans = Number(s.saved_plans || 0);
   const allOk = totalSteps > 0 && okSteps === totalSteps;
   const dotCls = totalSteps === 0 ? 'neutral' : (allOk ? '' : 'fail');
   const statusText = totalSteps === 0 ? 'Empty' : (allOk ? 'Passed' : `${totalSteps - okSteps} failed`);
+  const stepsSub = savedPlans > 0
+    ? `${totalSteps} actions · ${planTurns} plans (−${savedPlans})`
+    : (totalSteps === 1 ? '1 step' : `${totalSteps} steps`);
 
   const planMs = Number(s.plan_ms || 0);
   const groundMs = Number(s.ground_ms || 0);
@@ -2077,7 +2248,7 @@ function renderKPIs() {
         <span class="metric-val">${okSteps}/${totalSteps}</span>
         <span class="metric-status${!allOk && totalSteps > 0 ? ' is-fail' : ''}"><span class="status-dot ${dotCls}"></span>${statusText}</span>
       </div>
-      <span class="metric-sub">${totalSteps === 1 ? '1 step' : `${totalSteps} steps`}</span>
+      <span class="metric-sub">${stepsSub}</span>
     </div>
     <div class="metric-col" title="${esc(phaseTitle)}">
       <span class="metric-label">Total Time</span>
@@ -2107,6 +2278,7 @@ function renderKPIs() {
 
   document.getElementById('kpiCompact').innerHTML = `
     <span class="metric-status${!allOk && totalSteps > 0 ? ' is-fail' : ''}"><span class="status-dot ${dotCls}"></span><strong>${okSteps}/${totalSteps}</strong> ${statusText}</span>
+    ${savedPlans > 0 ? `<span class="compact-sep">·</span><span><strong>${planTurns}</strong> plans (−${savedPlans})</span>` : ''}
     <span class="compact-sep">·</span>
     <span><strong>${fmtMs(s.total_ms)}</strong></span>
     <span class="compact-sep">·</span>
@@ -2144,6 +2316,7 @@ function buildStepRowHtml(ev, idx, isStandalone) {
   if (isStandalone && ev.api) metaParts.push(`<span class="mono">${esc(ev.api)}</span>`);
   if (isStandalone && ev.source) metaParts.push(`<span class="mono">${esc(shortSource(ev.source))}</span>`);
   if (ev.usage) metaParts.push(`${fmtInt(ev.usage.input_tokens + ev.usage.output_tokens)} tok`);
+  else if (ev.batch && ev.batch.index > 0) metaParts.push('queued · 0ms plan');
   if (ev.planner_grounder_delta_px != null) {
     const d = Number(ev.planner_grounder_delta_px);
     metaParts.push(d >= 15 ? `<span class="warn-text">Δ ${d.toFixed(1)}px</span>` : `Δ ${d.toFixed(1)}px`);
@@ -2151,7 +2324,8 @@ function buildStepRowHtml(ev, idx, isStandalone) {
   if (!ev.succeeded) metaParts.push('<span class="fail-text">Failed</span>');
   else if (ev.verified === false) metaParts.push('<span class="fail-text">Verify fail</span>');
 
-  const rowTitle = `#${ev.step} ${humanAction(ev.kind)}${param ? ' · ' + param : ''} · ${fmtMs(durMs)}`;
+  const batchBadge = ev.batch ? `<span class="batch-pill" title="Planned together (${ev.batch.index + 1} of ${ev.batch.size})">${ev.batch.index + 1}/${ev.batch.size}</span>` : '';
+  const rowTitle = `#${ev.step} ${humanAction(ev.kind)}${ev.batch ? ` [Batch ${ev.batch.index + 1}/${ev.batch.size}]` : ''}${param ? ' · ' + param : ''} · ${fmtMs(durMs)}`;
 
   return `
     <div class="step-item${active}${fail}" id="step-row-${idx}" data-idx="${idx}" title="${esc(rowTitle)}" role="option" aria-selected="${idx === currentIdx ? 'true' : 'false'}" tabindex="${idx === currentIdx ? '0' : '-1'}" onclick="selectStep(${idx})" onkeydown="onStepKeydown(event, ${idx})">
@@ -2159,6 +2333,7 @@ function buildStepRowHtml(ev, idx, isStandalone) {
         <div class="step-id">
           <span class="step-index">${ev.step}</span>
           <span class="step-kind">${esc(humanAction(ev.kind))}</span>
+          ${batchBadge}
         </div>
         <span class="step-dur">${fmtMs(durMs)}</span>
       </div>
@@ -2166,6 +2341,41 @@ function buildStepRowHtml(ev, idx, isStandalone) {
       ${metaParts.length ? `<div class="step-foot">${metaParts.join(' · ')}</div>` : ''}
     </div>
   `;
+}
+
+function renderGroupedStepsHtml(items, isStandalone) {
+  const blocks = [];
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    const bid = it.ev.batch && it.ev.batch.id;
+    const prev = blocks.length ? blocks[blocks.length - 1] : null;
+    if (bid && prev && prev.batchId === bid) prev.items.push(it);
+    else blocks.push({ batchId: bid || null, items: [it] });
+  }
+  return blocks.map(function(b) {
+    if (!b.batchId) {
+      return b.items.map(function(it) { return buildStepRowHtml(it.ev, it.idx, isStandalone); }).join('');
+    }
+    const plannedSize = b.items[0].ev.batch.size || b.items.length;
+    const execCount = b.items.length;
+    const label = execCount < plannedSize
+      ? `Action Sequence · ${execCount}/${plannedSize} executed`
+      : `Action Sequence · ${plannedSize} actions`;
+    const batchMs = b.items.reduce(function(acc, it) {
+      const t = it.ev.timings;
+      return acc + Number((t && t.total_ms) ? t.total_ms : (it.ev.latency_ms || 0));
+    }, 0);
+    const inner = b.items.map(function(it) { return buildStepRowHtml(it.ev, it.idx, isStandalone); }).join('');
+    return `
+      <div class="batch-cluster">
+        <div class="batch-cluster-head">
+          <span>${label}</span>
+          <span class="tnum">${fmtMs(batchMs)}</span>
+        </div>
+        ${inner}
+      </div>
+    `;
+  }).join('');
 }
 
 function buildTimelineDOM() {
@@ -2191,14 +2401,14 @@ function buildTimelineDOM() {
   list.innerHTML = groups.map(function(g, gIdx) {
     const first = g.items[0].ev;
     const shouldNest = g.invocation_id && (first.api === 'agent.act' || g.items.length > 1);
-    if (!shouldNest) return g.items.map(function(it) { return buildStepRowHtml(it.ev, it.idx, true); }).join('');
+    if (!shouldNest) return renderGroupedStepsHtml(g.items, true);
     const groupMs = g.items.reduce(function(acc, it) {
       const t = it.ev.timings;
       return acc + Number((t && t.total_ms) ? t.total_ms : (it.ev.latency_ms || 0));
     }, 0);
     const stepLabel = g.items.length === 1 ? '1 step' : `${g.items.length} steps`;
     const loc = shortSource(first.source);
-    const childrenHtml = g.items.map(function(it) { return buildStepRowHtml(it.ev, it.idx, false); }).join('');
+    const childrenHtml = renderGroupedStepsHtml(g.items, false);
     return `
       <div class="call-group" id="call-group-${gIdx}">
         <div class="call-header" role="button" tabindex="0" aria-expanded="true" onclick="toggleCallGroup(${gIdx})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleCallGroup(${gIdx});}">
@@ -2284,9 +2494,52 @@ function shouldShowLiveMarkers(ev, isRaw) {
   return Boolean(isRaw);
 }
 
+function getBatchSiblings(ev) {
+  if (!ev || !ev.batch || !ev.batch.id) return [];
+  const events = REPORT.events || [];
+  const res = [];
+  for (let i = 0; i < events.length; i++) {
+    const e = events[i];
+    if (e.batch && e.batch.id === ev.batch.id) res.push({ ev: e, idx: i });
+  }
+  return res;
+}
+
 function buildScreenSpaceMarkerLayer(ev, includePulse) {
   if (!ev) return '';
   const parts = [];
+
+  // Draw batch trajectory path & sibling numbered badges when multiple actions in the same batch have points
+  if (ev.batch && ev.batch.id) {
+    const siblings = getBatchSiblings(ev);
+    const located = siblings
+      .map(function(s) {
+        const pt = s.ev.point || s.ev.planner_point;
+        return pt ? { ev: s.ev, idx: s.idx, pt: pt } : null;
+      })
+      .filter(Boolean);
+    if (located.length >= 2) {
+      const polyPts = located.map(function(item) {
+        return `${(item.pt.x * 100).toFixed(3)},${(item.pt.y * 100).toFixed(3)}`;
+      }).join(' ');
+      parts.push(
+        `<svg class="drift-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">` +
+        `<polyline points="${polyPts}" fill="none" stroke="rgba(255,255,255,0.82)" stroke-width="3" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>` +
+        `<polyline points="${polyPts}" fill="none" stroke="var(--accent)" stroke-width="1.5" stroke-dasharray="5 4" opacity="0.72" vector-effect="non-scaling-stroke"/>` +
+        `</svg>`
+      );
+      located.forEach(function(item) {
+        const seqNum = item.ev.batch.index + 1;
+        const isCur = item.idx === currentIdx;
+        const failCls = item.ev.succeeded ? '' : ' is-fail';
+        const curCls = isCur ? ' is-current' : '';
+        const l = (item.pt.x * 100).toFixed(4);
+        const t = (item.pt.y * 100).toFixed(4);
+        const title = `Batch ${seqNum}/${item.ev.batch.size}: ${humanAction(item.ev.kind)}${item.ev.target ? ' — ' + item.ev.target : ''}`;
+        parts.push(`<div class="pin-batch-seq${curCls}${failCls}" style="left:${l}%;top:${t}%" title="${esc(title)}">${seqNum}</div>`);
+      });
+    }
+  }
 
   if (ev.box) {
     const l = (ev.box.x1 * 100).toFixed(4);
@@ -3043,6 +3296,9 @@ function renderInspector() {
   }
   if (typeof args.delta_y === 'number' && args.delta_y !== 0) extraKv.push(`<span class="kv-k">Scroll</span><span class="kv-v mono">Δy ${args.delta_y}${args.delta_x ? `, Δx ${args.delta_x}` : ''}</span>`);
   if (typeof args.seconds === 'number' || typeof args.wait_seconds === 'number') extraKv.push(`<span class="kv-k">Wait</span><span class="kv-v mono">${args.seconds != null ? args.seconds : args.wait_seconds}s</span>`);
+  if (ev.batch) {
+    extraKv.push(`<span class="kv-k">Batch</span><span class="kv-v mono">${ev.batch.index + 1} / ${ev.batch.size}${ev.batch.index > 0 ? ' (queued)' : ' (lead)'}</span>`);
+  }
   if (ev.api) extraKv.push(`<span class="kv-k">API</span><span class="kv-v mono">${esc(ev.api)}</span>`);
   if (ev.grounding_source) extraKv.push(`<span class="kv-k">Source</span><span class="kv-v">${esc(ev.grounding_source)}</span>`);
   if (ev.point) extraKv.push(`<span class="kv-k">Executed</span><span class="kv-v mono">(${ev.point.x.toFixed(4)}, ${ev.point.y.toFixed(4)})</span>`);
@@ -3063,6 +3319,45 @@ function renderInspector() {
       </div>`;
   }
 
+  let batchSeqHtml = '';
+  if (ev.batch && ev.batch.id) {
+    const siblings = getBatchSiblings(ev);
+    const byBatchIdx = {};
+    siblings.forEach(function(s) { byBatchIdx[s.ev.batch.index] = s; });
+    const totalInBatch = Math.max(ev.batch.size || 0, (ev.batch.planned_actions || []).length, siblings.length);
+    const seqRows = [];
+    for (let bi = 0; bi < totalInBatch; bi++) {
+      const sib = byBatchIdx[bi];
+      const plannedLabel = (ev.batch.planned_actions && ev.batch.planned_actions[bi]) || (sib ? `${humanAction(sib.ev.kind)}${sib.ev.target ? ': ' + sib.ev.target : ''}` : `Action ${bi + 1}`);
+      if (sib) {
+        const isCur = sib.idx === currentIdx;
+        const dotHtml = `<span class="status-dot ${sib.ev.succeeded ? '' : 'fail'}" style="width:6px;height:6px;flex-shrink:0"></span>`;
+        const tag = isCur ? 'Current' : `#${sib.ev.step}`;
+        seqRows.push(
+          `<button type="button" class="batch-seq-item${isCur ? ' is-current' : ''}" onclick="selectStep(${sib.idx})" title="${esc(plannedLabel)}">` +
+          `<span class="batch-seq-num">${bi + 1}</span>` +
+          `<span class="batch-seq-label">${esc(plannedLabel)}</span>` +
+          `${dotHtml}<span class="batch-seq-tag mono">${tag}</span></button>`
+        );
+      } else {
+        seqRows.push(
+          `<button type="button" class="batch-seq-item is-skipped" disabled title="Skipped after earlier step failed">` +
+          `<span class="batch-seq-num">${bi + 1}</span>` +
+          `<span class="batch-seq-label">${esc(plannedLabel)}</span>` +
+          `<span class="batch-seq-tag">Skipped</span></button>`
+        );
+      }
+    }
+    batchSeqHtml = `
+      <div class="insp-section">
+        <div class="insp-head">
+          <span class="insp-title">Action Sequence</span>
+          <span class="insp-head-val">${siblings.length}/${totalInBatch} executed</span>
+        </div>
+        <div class="batch-seq-list">${seqRows.join('')}</div>
+      </div>`;
+  }
+
   htmlParts.push(`
     <div class="insp-section">
       <div class="insp-head"><span class="insp-title">Action &amp; Params</span><span class="insp-head-val${ev.succeeded ? '' : ' is-fail'}">${ev.succeeded ? 'Succeeded' : 'Failed'}</span></div>
@@ -3070,6 +3365,7 @@ function renderInspector() {
       ${driftBlock}
     </div>
   `);
+  if (batchSeqHtml) htmlParts.push(batchSeqHtml);
 
   // 2. Timing
   const t = ev.timings;

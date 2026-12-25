@@ -47,6 +47,10 @@ def summarize_trace(events: list[TraceEvent]) -> dict[str, Any]:
     deltas: list[float] = []
     grounded_count = 0
     cache_hits = 0
+    batch_ids: set[str] = set()
+    batched_steps = 0
+    saved_plans = 0
+    plan_turns = 0
     primary_api: str | None = None
     primary_goal: str | None = None
     primary_source: str | None = None
@@ -83,6 +87,16 @@ def summarize_trace(events: list[TraceEvent]) -> dict[str, Any]:
             if ev.grounding_source == "cache":
                 cache_hits += 1
 
+        if ev.batch is not None:
+            batch_ids.add(ev.batch.id)
+            batched_steps += 1
+            if ev.batch.index > 0:
+                saved_plans += 1
+            else:
+                plan_turns += 1
+        elif (ev.timings is not None and ev.timings.plan_ms > 0) or ev.kind in ("finish", "fail"):
+            plan_turns += 1
+
     step_count = len(events)
     succeeded_count = sum(1 for e in events if e.succeeded)
     mean_drift = round(sum(deltas) / len(deltas), 1) if deltas else None
@@ -104,6 +118,10 @@ def summarize_trace(events: list[TraceEvent]) -> dict[str, Any]:
         "step_count": step_count,
         "succeeded_count": succeeded_count,
         "failed_count": step_count - succeeded_count,
+        "plan_turns": plan_turns,
+        "batch_count": len(batch_ids),
+        "batched_steps": batched_steps,
+        "saved_plans": saved_plans,
         "total_ms": round(total_ms, 1),
         "plan_ms": round(plan_ms, 1),
         "ground_ms": round(ground_ms, 1),
@@ -298,6 +316,8 @@ def generate_markdown_summary(run_dir: Path | str) -> Path:
         status_label = f"FAILED ({s['failed_count']} failed)"
 
     status_line = f"**Status:** {status_label} ({succeeded_count}/{step_count} steps succeeded)"
+    if s["saved_plans"] > 0:
+        status_line += f" · **Plans:** {s['plan_turns']} (−{s['saved_plans']} batched)"
     if s["started_at"]:
         status_line += f" · **Started:** `{s['started_at']}`"
     lines: list[str] = [
