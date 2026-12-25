@@ -17,6 +17,7 @@ from iris.cli._format import (
     render_task_result,
     render_trace_list,
 )
+from iris.cli.app import _parse_extract_fields
 from iris.core.config import IrisConfig
 from iris.core.errors import DriverError, GroundingError
 from iris.core.types import (
@@ -187,3 +188,19 @@ async def test_agent_act_with_output_schema_extracts_structured_result(
     assert res.succeeded is True
     assert isinstance(res.output, CalcAnswer)
     assert res.output.answer == 10
+
+
+def test_parse_extract_fields_cross_shell_formats() -> None:
+    assert _parse_extract_fields('{"answer":"int"}') == {"answer": "int"}
+    # Windows PowerShell strips double quotes from '{"answer":"int"}' -> '{answer:int}'
+    assert _parse_extract_fields("{answer:int}") == {"answer": "int"}
+    assert _parse_extract_fields("answer:int") == {"answer": "int"}
+    assert _parse_extract_fields("answer:int, tags:list[str], ok=bool") == {
+        "answer": "int",
+        "tags": "list[str]",
+        "ok": "bool",
+    }
+    with pytest.raises(ValueError, match="name:type"):
+        _parse_extract_fields("answer_only")
+    with pytest.raises(ValueError):
+        _parse_extract_fields("{}")

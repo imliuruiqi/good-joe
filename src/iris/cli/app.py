@@ -490,6 +490,68 @@ def wait_for(
         _echo_json({"condition": condition, "passed": True})
 
 
+def _parse_extract_fields(raw: str) -> dict[str, str]:
+    """Parse ``--extract-fields`` from JSON or shell-friendly ``key:type,...`` syntax.
+
+    Windows PowerShell strips unescaped double quotes from single-quoted args passed
+    to native executables (turning ``'{"answer":"int"}'`` into ``{answer:int}``), so
+    accepting both JSON and bare/braced ``key:type`` pairs keeps the CLI ergonomic
+    across PowerShell, cmd, bash, and zsh.
+    """
+    text = raw.strip()
+    if not text:
+        raise ValueError("expected 'key:type,...' (e.g. answer:int) or a JSON object")
+
+    try:
+        loaded = json.loads(text)
+    except json.JSONDecodeError:
+        loaded = None
+    else:
+        if not isinstance(loaded, dict) or not loaded:
+            raise ValueError("JSON value must be a non-empty object like {\"answer\":\"int\"}")
+        return {str(k).strip(): str(v).strip() for k, v in loaded.items()}
+
+    if text.startswith("{") and text.endswith("}"):
+        text = text[1:-1].strip()
+    if not text:
+        raise ValueError("expected 'key:type,...' (e.g. answer:int)")
+
+    # Split on top-level commas (ignore commas inside [...] such as dict[str, int]).
+    parts: list[str] = []
+    depth = 0
+    start = 0
+    for idx, ch in enumerate(text):
+        if ch == "[":
+            depth += 1
+        elif ch == "]":
+            depth = max(0, depth - 1)
+        elif ch == "," and depth == 0:
+            parts.append(text[start:idx])
+            start = idx + 1
+    parts.append(text[start:])
+
+    fields: dict[str, str] = {}
+    for item in parts:
+        piece = item.strip()
+        if not piece:
+            continue
+        sep = ":" if ":" in piece else "=" if "=" in piece else None
+        if sep is None:
+            raise ValueError(
+                f"invalid field spec {piece!r}; use 'name:type' (e.g. answer:int,tags:list[str])"
+            )
+        raw_key, raw_type = piece.split(sep, 1)
+        key = raw_key.strip().strip("\"'")
+        type_spec = raw_type.strip().strip("\"'")
+        if not key or not type_spec:
+            raise ValueError(f"invalid field spec {piece!r}; both name and type are required")
+        fields[key] = type_spec
+
+    if not fields:
+        raise ValueError("expected 'key:type,...' (e.g. answer:int)")
+    return fields
+
+
 @app.command()
 def act(
     goal: Annotated[str, typer.Argument(help="High-level natural-language task to execute.")],
@@ -524,7 +586,10 @@ def act(
         str | None,
         typer.Option(
             "--extract-fields",
-            help='Optional JSON field schema to extract on finish, e.g. \'{"answer":"int"}\'.',
+            help=(
+                "Optional structured fields to extract on finish, e.g. "
+                "'answer:int' or 'answer:int,items:list[str]' (also accepts JSON)."
+            ),
         ),
     ] = None,
     run_name: Annotated[
@@ -552,12 +617,8 @@ def act(
         output_schema = None
         if extract_fields is not None:
             try:
-                parsed_fields = json.loads(extract_fields)
-                if not isinstance(parsed_fields, dict):
-                    raise ValueError("--extract-fields must be a JSON object")
-                output_schema = build_dynamic_extract_schema(
-                    {str(k): str(v) for k, v in parsed_fields.items()}
-                )
+                parsed_fields = _parse_extract_fields(extract_fields)
+                output_schema = build_dynamic_extract_schema(parsed_fields)
             except Exception as exc:
                 raise IrisError(f"Invalid --extract-fields: {exc}") from exc
 
