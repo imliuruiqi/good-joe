@@ -23,8 +23,8 @@ Use **Iris** as your local-first **Visual Hand-Eye & QA Executor** while you act
 ## 2. MCP Tool Tiers (Know What Needs Zero API Keys)
 
 - **Tier A — Zero-API / Zero-VRAM Local Tools** (always work locally; no Grounder or Vision API key needed):
-  - Observe & Info: `iris_display_info`, `iris_screenshot(max_size=1280, quality=85)`
-  - Direct Input: `iris_click(x=..., y=..., button="left"|"right", clicks=1|2)` *(normalized `[0.0, 1.0]` coords)*, `iris_drag(start_x, start_y, end_x, end_y)`, `iris_scroll(delta_y, delta_x=0)`, `iris_type_text(text, paste=False)`, `iris_press(keys)`, `iris_hold_key(key, duration_s=0.5)`, `iris_wait(seconds)`
+  - Observe & Info: `iris_display_info`, `iris_screenshot(max_size=1280, quality=85, window_title=None)` *(pass `window_title` on Windows to crop tightly to a specific window for crisp reading)*
+  - Direct Input: `iris_click(x=..., y=..., button="left"|"right", clicks=1|2)` *(normalized `[0.0, 1.0]` coords)*, `iris_drag(start_x, start_y, end_x, end_y)`, `iris_scroll(delta_y, delta_x=0)`, `iris_type_text(text, paste=False, clear=False, press_enter=False)`, `iris_press(keys)`, `iris_hold_key(key, duration_s=0.5)`, `iris_wait(seconds)`, `iris_batch(actions=[...])` *(execute multiple sequential actions in ONE MCP call)*
   - App / Game Lifecycle (Windows): `iris_launch_app(target, args=None)`, `iris_focus_window(title_substring)`, `iris_process_alive(process_name)`, `iris_close_app(process_name, force=False)`
 - **Tier B — Local Grounder Tools** (requires `grounder_configured=True` and a running Grounder server such as `iris serve-molmo` or OpenAI-compatible server):
   - `iris_ground(target)` and passing natural-language `target="..."` to `iris_click`, `iris_type_text`, `iris_scroll`, `iris_drag`.
@@ -56,7 +56,7 @@ uv run iris screenshot --out .iris_traces/screen.png --json
 uv run iris ground "the red SUBMIT button in the center dialog" --json
 uv run iris click "the red SUBMIT button" --verify-change --json
 uv run iris click "report.pdf" --right --dry-run --json
-uv run iris type "你好，Iris！" --target "Search input box"
+uv run iris type "你好，Iris！" --target "Search input box" --clear --enter --json
 uv run iris press "ctrl+s"
 uv run iris scroll -5 --target "main viewport"
 

@@ -375,6 +375,14 @@ def type_cmd(
         bool,
         typer.Option("--paste", help="Use clipboard/ADBKeyboard paste mode."),
     ] = False,
+    clear: Annotated[
+        bool,
+        typer.Option("--clear", help="Select all and clear existing text before typing."),
+    ] = False,
+    press_enter: Annotated[
+        bool,
+        typer.Option("--enter", "--submit", help="Press Enter immediately after typing."),
+    ] = False,
     dry_run: DryRunOpt = False,
     molmo_url: MolmoUrlOpt = None,
     grounder_kind: GrounderKindOpt = None,
@@ -400,7 +408,11 @@ def type_cmd(
                 use_grounder=target is not None,
             )
         )
-        typer.echo(client.type_text(text, target=target, paste=paste).model_dump_json())
+        typer.echo(
+            client.type_text(
+                text, target=target, paste=paste, clear=clear, press_enter=press_enter
+            ).model_dump_json()
+        )
 
 
 @app.command()

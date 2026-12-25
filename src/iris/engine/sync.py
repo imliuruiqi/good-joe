@@ -231,10 +231,19 @@ class _SyncEngineBase[TEngine: (AsyncPrimitives, AsyncAgent)]:
         *,
         target: str | NormalizedPoint | None = None,
         paste: bool = False,
+        clear: bool = False,
+        press_enter: bool = False,
         interval_s: float = 0.0,
     ) -> ActionResult:
         return run_sync(
-            self._async.type_text(text, target=target, paste=paste, interval_s=interval_s)
+            self._async.type_text(
+                text,
+                target=target,
+                paste=paste,
+                clear=clear,
+                press_enter=press_enter,
+                interval_s=interval_s,
+            )
         )
 
     def press(self, keys: str | Sequence[str]) -> ActionResult:
@@ -503,9 +512,18 @@ def type_text(
     *,
     target: str | NormalizedPoint | None = None,
     paste: bool = False,
+    clear: bool = False,
+    press_enter: bool = False,
     interval_s: float = 0.0,
 ) -> ActionResult:
-    return get_default_session().type_text(text, target=target, paste=paste, interval_s=interval_s)
+    return get_default_session().type_text(
+        text,
+        target=target,
+        paste=paste,
+        clear=clear,
+        press_enter=press_enter,
+        interval_s=interval_s,
+    )
 
 
 def press(keys: str | Sequence[str]) -> ActionResult:

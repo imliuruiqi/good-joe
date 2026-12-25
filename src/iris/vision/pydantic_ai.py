@@ -61,6 +61,8 @@ class _QueuedActionOutput(BaseModel):
     target_description: str | None = None
     target_box: _Box1000 | None = None
     text: str | None = None
+    clear: bool = False
+    press_enter: bool = False
     keys: list[str] = Field(default_factory=list)
     scroll_delta_y: int = 0
     wait_seconds: float = Field(default=1.0, ge=0.0)
@@ -78,6 +80,8 @@ class _PlannedActionOutput(BaseModel):
     target_box: _Box1000 | None = None
     secondary_target_box: _Box1000 | None = None
     text: str | None = None
+    clear: bool = False
+    press_enter: bool = False
     keys: list[str] = Field(default_factory=list)
     scroll_delta_y: int = 0
     wait_seconds: float = Field(default=1.0, ge=0.0)
@@ -125,7 +129,8 @@ _PLAN_INSTRUCTIONS = (
     "(e.g., filling multiple form inputs and clicking Submit, or pressing a sequence of keypad "
     "buttons like 5, +, 5, =), you MAY include up to 4 additional actions in `follow_up_actions` "
     "to execute sequentially in one turn. NEVER batch actions that depend on a new screen, "
-    "dropdown, or window loading first."
+    "dropdown, or window loading first. For `type_text`, you can set `clear=True` to replace "
+    "existing field text and `press_enter=True` to submit immediately after typing."
 )
 
 _VERIFY_INSTRUCTIONS = (
@@ -334,6 +339,8 @@ class PydanticAIVisionProvider:
                         else None
                     ),
                     text=sub.text,
+                    clear=sub.clear,
+                    press_enter=sub.press_enter,
                     keys=sub.keys,
                     scroll_delta_y=sub.scroll_delta_y,
                     wait_seconds=sub.wait_seconds,
@@ -351,6 +358,8 @@ class PydanticAIVisionProvider:
                 secondary_target_box=secondary_box,
                 coarse_point=coarse_point,
                 text=out.text,
+                clear=out.clear,
+                press_enter=out.press_enter,
                 keys=out.keys,
                 scroll_delta_y=out.scroll_delta_y,
                 wait_seconds=out.wait_seconds,

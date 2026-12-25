@@ -17,7 +17,7 @@ from iris.core.errors import (
     GroundingError,
     VisionError,
 )
-from iris.core.geometry import normalized_to_pixel
+from iris.core.geometry import clamp01, normalized_to_pixel
 from iris.core.protocols import ConfirmationHook, Driver, Grounder, Tracer, VisionProvider
 from iris.core.types import (
     ActionKind,
@@ -184,18 +184,65 @@ class AsyncPrimitives:
                     effective_max_drift = min(max_drift, max(0.05, 1.25 * box_diag))
             norm_drift = math.hypot(located.point.x - hint.x, located.point.y - hint.y)
             if not inside_padded_box and norm_drift > effective_max_drift:
-                located = GroundingResult(
-                    point=hint,
-                    box=located.box,
-                    confidence=located.confidence,
-                    source="direct",
-                    raw_text=(
-                        f"[drift_guard fallback: grounder=({located.point.x:.3f}, "
-                        f"{located.point.y:.3f}) drifted {norm_drift:.3f} > "
-                        f"{effective_max_drift:.3f}]"
-                    ),
-                    latency_ms=located.latency_ms,
-                )
+                zoomed_point: NormalizedPoint | None = None
+                zoomed_raw: str | None = None
+                if hint_box is not None and screenshot.width >= 640:
+                    box_w = hint_box.x2 - hint_box.x1
+                    box_h = hint_box.y2 - hint_box.y1
+                    crop_w = min(0.5, max(0.18, 3.0 * box_w))
+                    crop_h = min(0.5, max(0.18, 3.0 * box_h))
+                    cx1 = clamp01(hint.x - crop_w / 2.0)
+                    cy1 = clamp01(hint.y - crop_h / 2.0)
+                    cx2 = clamp01(cx1 + crop_w)
+                    cy2 = clamp01(cy1 + crop_h)
+                    cx1 = clamp01(cx2 - crop_w)
+                    cy1 = clamp01(cy2 - crop_h)
+                    if cx2 > cx1 and cy2 > cy1:
+                        crop_box = NormalizedBox(x1=cx1, y1=cy1, x2=cx2, y2=cy2)
+                        cropped_shot = Screenshot.from_pil(screenshot.crop_normalized(crop_box))
+                        local_hint = NormalizedPoint(
+                            x=clamp01((hint.x - cx1) / (cx2 - cx1)),
+                            y=clamp01((hint.y - cy1) / (cy2 - cy1)),
+                        )
+                        try:
+                            zoom_res = await grounder.locate(cropped_shot, target, hint=local_hint)
+                            gx = clamp01(cx1 + zoom_res.point.x * (cx2 - cx1))
+                            gy = clamp01(cy1 + zoom_res.point.y * (cy2 - cy1))
+                            pad_x = max(0.01, 0.35 * box_w)
+                            pad_y = max(0.01, 0.35 * box_h)
+                            if (hint_box.x1 - pad_x) <= gx <= (hint_box.x2 + pad_x) and (
+                                hint_box.y1 - pad_y
+                            ) <= gy <= (hint_box.y2 + pad_y):
+                                zoomed_point = NormalizedPoint(x=gx, y=gy)
+                                zoomed_raw = (
+                                    f"[zoom_drift_retry: ({located.point.x:.3f}, "
+                                    f"{located.point.y:.3f}) -> ({gx:.3f}, {gy:.3f})]"
+                                )
+                        except GroundingError:
+                            zoomed_point = None
+
+                if zoomed_point is not None:
+                    located = GroundingResult(
+                        point=zoomed_point,
+                        box=located.box,
+                        confidence=located.confidence,
+                        source="model",
+                        raw_text=zoomed_raw,
+                        latency_ms=located.latency_ms,
+                    )
+                else:
+                    located = GroundingResult(
+                        point=hint,
+                        box=located.box,
+                        confidence=located.confidence,
+                        source="direct",
+                        raw_text=(
+                            f"[drift_guard fallback: grounder=({located.point.x:.3f}, "
+                            f"{located.point.y:.3f}) drifted {norm_drift:.3f} > "
+                            f"{effective_max_drift:.3f}]"
+                        ),
+                        latency_ms=located.latency_ms,
+                    )
         return located, target
 
     async def screenshot(self) -> Screenshot:
@@ -617,16 +664,23 @@ class AsyncPrimitives:
         hint_box: NormalizedBox | None = None,
         screenshot: Screenshot | None = None,
         paste: bool = False,
+        clear: bool = False,
+        press_enter: bool = False,
         interval_s: float = 0.0,
         dry_run: bool | None = None,
         record_trace: bool = True,
     ) -> ActionResult:
-        """Type Unicode text, optionally clicking `target` first to focus it."""
+        """Type Unicode text, optionally focusing `target`, clearing first, or pressing Enter."""
         is_dry_run = self._is_dry_run(dry_run)
         text_preview = text if len(text) <= 200 else f"{text[:197]}..."
         with call_scope(
             "iris.type_text",
-            call_args={"text": text_preview, "paste": paste},
+            call_args={
+                "text": text_preview,
+                "paste": paste,
+                **({"clear": True} if clear else {}),
+                **({"press_enter": True} if press_enter else {}),
+            },
         ) as call_ctx:
             start_t = time.perf_counter()
             point: NormalizedPoint | None = None
@@ -659,10 +713,24 @@ class AsyncPrimitives:
             await self._confirm_or_raise(
                 "type_text",
                 target_desc,
-                {"text_length": len(text), "paste": paste, "dry_run": is_dry_run},
+                {
+                    "text_length": len(text),
+                    "paste": paste,
+                    "clear": clear,
+                    "press_enter": press_enter,
+                    "dry_run": is_dry_run,
+                },
             )
             if not is_dry_run:
+                if clear:
+                    await self._driver.press(["ctrl", "a"])
+                    await asyncio.sleep(0.03)
+                    await self._driver.press(["backspace"])
+                    await asyncio.sleep(0.03)
                 await self._driver.type_text(text, paste=paste, interval_s=interval_s)
+                if press_enter:
+                    await asyncio.sleep(0.03)
+                    await self._driver.press(["enter"])
             elapsed_ms = (time.perf_counter() - start_t) * 1000.0
             if record_trace:
                 await self._tracer.record(
@@ -676,6 +744,8 @@ class AsyncPrimitives:
                             "text": text_preview,
                             "text_length": len(text),
                             "paste": paste,
+                            **({"clear": True} if clear else {}),
+                            **({"press_enter": True} if press_enter else {}),
                         },
                         source=call_ctx.source,
                         target=target_desc,
@@ -688,6 +758,8 @@ class AsyncPrimitives:
                         metadata={
                             "text_length": len(text),
                             "paste": paste,
+                            **({"clear": True} if clear else {}),
+                            **({"press_enter": True} if press_enter else {}),
                             **({"dry_run": True} if is_dry_run else {}),
                         },
                     )
@@ -706,6 +778,8 @@ class AsyncPrimitives:
                     "text": text_preview,
                     "text_length": len(text),
                     "paste": paste,
+                    **({"clear": True} if clear else {}),
+                    **({"press_enter": True} if press_enter else {}),
                     **({"dry_run": True} if is_dry_run else {}),
                     **({"grounder_raw_text": grounder_raw_text} if grounder_raw_text else {}),
                 },

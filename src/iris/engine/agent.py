@@ -246,11 +246,26 @@ class AsyncAgent:
         *,
         target: str | NormalizedPoint | None = None,
         paste: bool = False,
+        clear: bool = False,
+        press_enter: bool = False,
         interval_s: float = 0.0,
     ) -> ActionResult:
-        with call_scope("agent.type_text", call_args={"text": text, "paste": paste}):
+        with call_scope(
+            "agent.type_text",
+            call_args={
+                "text": text,
+                "paste": paste,
+                **({"clear": True} if clear else {}),
+                **({"press_enter": True} if press_enter else {}),
+            },
+        ):
             res = await self._primitives.type_text(
-                text, target=target, paste=paste, interval_s=interval_s
+                text,
+                target=target,
+                paste=paste,
+                clear=clear,
+                press_enter=press_enter,
+                interval_s=interval_s,
             )
         self._record_direct_step(res)
         return res
@@ -456,6 +471,8 @@ class AsyncAgent:
                 hint=planner_pt,
                 hint_box=hint_box,
                 screenshot=screenshot,
+                clear=plan.clear,
+                press_enter=plan.press_enter,
                 dry_run=dry_run,
                 record_trace=False,
             )

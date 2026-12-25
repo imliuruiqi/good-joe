@@ -77,6 +77,7 @@ async def test_mcp_server_registers_all_tools(
         "iris_drag",
         "iris_scroll",
         "iris_type_text",
+        "iris_batch",
         "iris_press",
         "iris_wait",
         "iris_see",
@@ -236,3 +237,44 @@ def test_cli_mcp_command_delegates_to_run_mcp_server(mocker: MockerFixture) -> N
     assert kwargs["adb_serial"] == "emulator-5554"
     assert kwargs["grounder_kind"] == "openai"
     assert kwargs["dry_run"] is True
+
+
+@pytest.mark.asyncio
+async def test_mcp_batch_and_window_scoped_screenshot(
+    make_driver: DriverFactory,
+    make_grounder: GrounderFactory,
+    mocker: MockerFixture,
+) -> None:
+    driver = make_driver([make_screenshot(size=(1600, 900))])
+    grounder = make_grounder(NormalizedPoint(x=0.3, y=0.4))
+    primitives = AsyncPrimitives(driver=driver, grounder=grounder, config=IrisConfig())
+    server = create_mcp_server(primitives=primitives)
+
+    # Window-scoped screenshot crops to mocked window rect
+    mocker.patch("iris.mcp_server.get_window_rect", return_value=(100, 100, 500, 400))
+    win_shot = await server.call_tool(
+        "iris_screenshot", {"window_title": "Calculator", "max_size": 800}
+    )
+    assert isinstance(win_shot, CallToolResult)
+    assert any(
+        isinstance(c, ImageContent) and c.mime_type == "image/jpeg" for c in win_shot.content
+    )
+
+    # Batch execution runs multiple actions in a single MCP call
+    batch_res = _extract_json_result(
+        await server.call_tool(
+            "iris_batch",
+            {
+                "actions": [
+                    {"action": "click", "target": "Input box"},
+                    {"action": "type_text", "text": "12*8", "clear": True, "press_enter": True},
+                    {"action": "wait", "seconds": 0.01},
+                ]
+            },
+        )
+    )
+    assert batch_res["succeeded"] is True
+    assert batch_res["executed"] == 3
+    assert batch_res["total"] == 3
+    assert batch_res["results"][1]["details"]["clear"] is True
+    assert batch_res["results"][1]["details"]["press_enter"] is True

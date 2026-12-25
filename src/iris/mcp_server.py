@@ -18,12 +18,13 @@ from pydantic import BaseModel, create_model
 
 from iris.cache.experience import LocalExperienceStore
 from iris.core.config import DriverKind, GrounderKind, IrisConfig, OpenAIGrounderPreset
-from iris.core.geometry import normalized_to_display_pixel
-from iris.core.types import MouseButton, NormalizedPoint
+from iris.core.geometry import clamp01, normalized_to_display_pixel
+from iris.core.types import MouseButton, NormalizedBox, NormalizedPoint, Screenshot
 from iris.drivers import (
     AndroidDriver,
     close_process,
     focus_window,
+    get_window_rect,
     is_process_running,
     launch_app,
     list_adb_devices,
@@ -198,12 +199,30 @@ def create_mcp_server(
     @server.tool(
         name="iris_screenshot",
         description=(
-            "Capture the active screen (Windows desktop or Android device) and return a JPEG image."
+            "Capture the active screen (Windows or Android) and return a JPEG image. "
+            "Optionally pass `window_title` (Windows) to crop tightly to a specific window for "
+            "crisp high-density reading (note: `iris_click(x, y)` always uses full-screen [0,1])."
         ),
     )
-    async def iris_screenshot(max_size: int = 1280, quality: int = 85) -> MCPImage:
+    async def iris_screenshot(
+        max_size: int = 1280,
+        quality: int = 85,
+        window_title: str | None = None,
+    ) -> MCPImage:
         engine = _get_primitives()
         shot = await engine.screenshot()
+        if window_title:
+            rect = await asyncio.to_thread(get_window_rect, window_title)
+            if rect is not None:
+                left, top, right, bottom = rect
+                disp = shot.display
+                x1 = clamp01((left - disp.left) / float(max(disp.width, 1)))
+                y1 = clamp01((top - disp.top) / float(max(disp.height, 1)))
+                x2 = clamp01((right - disp.left) / float(max(disp.width, 1)))
+                y2 = clamp01((bottom - disp.top) / float(max(disp.height, 1)))
+                if x2 > x1 and y2 > y1:
+                    cropped = shot.crop_normalized(NormalizedBox(x1=x1, y1=y1, x2=x2, y2=y2))
+                    shot = Screenshot.from_pil(cropped)
         jpeg_bytes, _ = shot.resize_jpeg(max_size=max_size, quality=quality)
         return MCPImage(data=jpeg_bytes, format="jpeg")
 
@@ -296,18 +315,119 @@ def create_mcp_server(
     @server.tool(
         name="iris_type_text",
         description=(
-            "Type Unicode/Chinese text into the focused input (or click/tap `target` first)."
+            "Type Unicode/Chinese text into the focused input (or click/tap `target` first). "
+            "Set `clear=True` to Ctrl+A & Backspace before typing, and `press_enter=True` to "
+            "press Enter immediately after typing."
         ),
     )
     async def iris_type_text(
         text: str,
         target: str | None = None,
         paste: bool = False,
+        clear: bool = False,
+        press_enter: bool = False,
         dry_run: bool | None = None,
     ) -> dict[str, Any]:
         engine = _get_primitives()
-        res = await engine.type_text(text, target=target, paste=paste, dry_run=dry_run)
+        res = await engine.type_text(
+            text,
+            target=target,
+            paste=paste,
+            clear=clear,
+            press_enter=press_enter,
+            dry_run=dry_run,
+        )
         return res.model_dump(mode="json")
+
+    @server.tool(
+        name="iris_batch",
+        description=(
+            "Execute a sequence of primitive GUI actions in a single MCP call (ideal for forms, "
+            "calculators, and repetitive sequences). Each item in `actions` is an object with "
+            "`action` ('click'|'double_click'|'right_click'|'type_text'|'press'|'hold_key'|"
+            "'scroll'|'wait') plus that action's parameters (e.g. target/x/y, text/clear/"
+            "press_enter, keys, delta_y, seconds)."
+        ),
+    )
+    async def iris_batch(
+        actions: list[dict[str, Any]],
+        stop_on_error: bool = True,
+        dry_run: bool | None = None,
+    ) -> dict[str, Any]:
+        engine = _get_primitives()
+        results: list[dict[str, Any]] = []
+        all_ok = True
+        for idx, item in enumerate(actions):
+            act_name = str(item.get("action", "")).strip().lower()
+            step_dry = item.get("dry_run", dry_run)
+            try:
+                if act_name in ("click", "double_click", "right_click"):
+                    resolved = _resolve_target_or_point(
+                        item.get("target"), item.get("x"), item.get("y")
+                    )
+                    btn: MouseButton = (
+                        "right"
+                        if act_name == "right_click"
+                        else str(item.get("button", "left"))  # type: ignore[assignment]
+                    )
+                    clicks = 2 if act_name == "double_click" else int(item.get("clicks", 1))
+                    res = await engine.click(
+                        resolved,
+                        button=btn,
+                        clicks=clicks,
+                        verify_change=bool(item.get("verify_change", False)),
+                        dry_run=step_dry,
+                    )
+                elif act_name == "type_text":
+                    raw_target = item.get("target")
+                    has_xy = item.get("x") is not None and item.get("y") is not None
+                    if raw_target is None and has_xy:
+                        resolved_opt: str | NormalizedPoint | None = NormalizedPoint(
+                            x=float(item["x"]), y=float(item["y"])
+                        )
+                    else:
+                        resolved_opt = str(raw_target) if raw_target is not None else None
+                    res = await engine.type_text(
+                        str(item["text"]),
+                        target=resolved_opt,
+                        paste=bool(item.get("paste", False)),
+                        clear=bool(item.get("clear", False)),
+                        press_enter=bool(item.get("press_enter", False)),
+                        dry_run=step_dry,
+                    )
+                elif act_name == "press":
+                    res = await engine.press(str(item["keys"]), dry_run=step_dry)
+                elif act_name == "hold_key":
+                    res = await engine.hold_key(
+                        str(item["key"]),
+                        float(item.get("duration_s", 0.5)),
+                        dry_run=step_dry,
+                    )
+                elif act_name == "scroll":
+                    res = await engine.scroll(
+                        int(item.get("delta_y", 0)),
+                        target=item.get("target"),
+                        delta_x=int(item.get("delta_x", 0)),
+                        dry_run=step_dry,
+                    )
+                elif act_name == "wait":
+                    res = await engine.wait(float(item.get("seconds", 0.5)))
+                else:
+                    raise ValueError(f"Unsupported batch action[{idx}]: {act_name!r}")
+                results.append(res.model_dump(mode="json"))
+            except Exception as exc:
+                all_ok = False
+                results.append(
+                    {"index": idx, "action": act_name, "succeeded": False, "error": str(exc)}
+                )
+                if stop_on_error:
+                    break
+        return {
+            "succeeded": all_ok,
+            "executed": len(results),
+            "total": len(actions),
+            "results": results,
+        }
 
     @server.tool(
         name="iris_press",

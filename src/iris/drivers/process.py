@@ -84,19 +84,22 @@ def close_process(process_name: str, *, force: bool = False) -> bool:
     return proc.returncode == 0
 
 
-def focus_window(title_substring: str) -> str | None:
-    """Bring the first visible window whose title contains `title_substring` to the foreground.
+class _WinRect(ctypes.Structure):
+    _fields_ = [
+        ("left", ctypes.c_long),
+        ("top", ctypes.c_long),
+        ("right", ctypes.c_long),
+        ("bottom", ctypes.c_long),
+    ]
 
-    Returns the matched window title, or `None` if no matching window is found.
-    """
+
+def _find_visible_window(title_substring: str) -> tuple[int, str] | None:
     needle = title_substring.strip().lower()
     if not needle or sys.platform != "win32":
         return None
 
     user32 = ctypes.WinDLL("user32", use_last_error=True)
-    matched_hwnd: list[int] = []
-    matched_title: list[str] = []
-
+    matched: list[tuple[int, str]] = []
     enum_proc_type = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
 
     def _callback(hwnd: int, _lparam: int) -> bool:
@@ -109,17 +112,40 @@ def focus_window(title_substring: str) -> str | None:
         user32.GetWindowTextW(hwnd, buf, length + 1)
         title = buf.value
         if needle in title.lower():
-            matched_hwnd.append(hwnd)
-            matched_title.append(title)
+            matched.append((hwnd, title))
             return False
         return True
 
     user32.EnumWindows(enum_proc_type(_callback), 0)
-    if not matched_hwnd:
-        return None
+    return matched[0] if matched else None
 
-    hwnd = matched_hwnd[0]
+
+def get_window_rect(title_substring: str) -> tuple[int, int, int, int] | None:
+    """Return `(left, top, right, bottom)` screen pixel rect for the first matching window."""
+    found = _find_visible_window(title_substring)
+    if found is None or sys.platform != "win32":
+        return None
+    hwnd, _ = found
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    rect = _WinRect()
+    if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+        return None
+    if rect.right <= rect.left or rect.bottom <= rect.top:
+        return None
+    return (int(rect.left), int(rect.top), int(rect.right), int(rect.bottom))
+
+
+def focus_window(title_substring: str) -> str | None:
+    """Bring the first visible window whose title contains `title_substring` to the foreground.
+
+    Returns the matched window title, or `None` if no matching window is found.
+    """
+    found = _find_visible_window(title_substring)
+    if found is None or sys.platform != "win32":
+        return None
+    hwnd, title = found
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
     if user32.IsIconic(hwnd):
         user32.ShowWindow(hwnd, _SW_RESTORE)
     user32.SetForegroundWindow(hwnd)
-    return matched_title[0]
+    return title

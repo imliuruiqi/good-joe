@@ -301,6 +301,8 @@ class QueuedAction(BaseModel):
     target_box: NormalizedBox | None = None
     coarse_point: NormalizedPoint | None = None
     text: str | None = None
+    clear: bool = False
+    press_enter: bool = False
     keys: list[str] = Field(default_factory=list)
     scroll_delta_y: int = 0
     wait_seconds: float = Field(default=1.0, ge=0.0)
@@ -315,6 +317,8 @@ class QueuedAction(BaseModel):
             target_box=self.target_box,
             coarse_point=self.coarse_point or (self.target_box.center if self.target_box else None),
             text=self.text,
+            clear=self.clear,
+            press_enter=self.press_enter,
             keys=list(self.keys),
             scroll_delta_y=self.scroll_delta_y,
             wait_seconds=self.wait_seconds,
@@ -336,6 +340,8 @@ class PlannedAction(BaseModel):
     secondary_target_box: NormalizedBox | None = None
     coarse_point: NormalizedPoint | None = None
     text: str | None = None
+    clear: bool = False
+    press_enter: bool = False
     keys: list[str] = Field(default_factory=list)
     scroll_delta_y: int = 0
     wait_seconds: float = Field(default=1.0, ge=0.0)

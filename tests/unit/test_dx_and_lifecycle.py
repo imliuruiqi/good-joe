@@ -370,3 +370,47 @@ def test_install_agent_integration_merges_mcp_and_copies_skill(tmp_path: Path) -
     assert "existing" in merged["mcpServers"]
     assert merged["mcpServers"]["iris"]["command"] == "uv"
     assert "mcp" in merged["mcpServers"]["iris"]["args"]
+
+
+@pytest.mark.asyncio
+async def test_type_text_clear_and_press_enter(make_driver: DriverFactory) -> None:
+    driver = make_driver([make_screenshot()])
+    primitives = AsyncPrimitives(driver=driver)
+
+    res = await primitives.type_text("12*8", clear=True, press_enter=True)
+    assert res.succeeded is True
+    assert res.details.get("clear") is True
+    assert res.details.get("press_enter") is True
+    press_calls = [call.args[0] for call in driver.press.await_args_list]
+    assert press_calls == [["ctrl", "a"], ["backspace"], ["enter"]]
+    driver.type_text.assert_awaited_once_with("12*8", paste=False, interval_s=0.0)
+
+
+@pytest.mark.asyncio
+async def test_zoom_drift_guard_retry_refines_inside_box(
+    make_driver: DriverFactory,
+    make_grounder: GrounderFactory,
+) -> None:
+    shot = make_screenshot(size=(1920, 1080))
+    driver = make_driver([shot])
+    box = NormalizedBox(x1=0.141, y1=0.228, x2=0.181, y2=0.264)
+    # 1st call (full frame) misses left onto CE; 2nd call (zoomed crop) hits center (0.5, 0.5)
+    grounder = make_grounder()
+    grounder.locate.side_effect = [
+        GroundingResult(point=NormalizedPoint(x=0.0795, y=0.2427), source="model"),
+        GroundingResult(point=NormalizedPoint(x=0.5, y=0.5), source="model"),
+    ]
+    primitives = AsyncPrimitives(driver=driver, grounder=grounder)
+
+    res = await primitives.click(
+        "Backspace button",
+        hint=box.center,
+        hint_box=box,
+        screenshot=shot,
+    )
+    assert grounder.locate.await_count == 2
+    assert res.grounding_source == "model"
+    assert "zoom_drift_retry" in str(res.details.get("grounder_raw_text", ""))
+    assert res.point is not None
+    assert box.x1 <= res.point.x <= box.x2
+    assert box.y1 <= res.point.y <= box.y2
