@@ -938,7 +938,19 @@
     position: relative;
   }
 
-  .canvas-viewport.is-zoomed { align-items: flex-start; justify-content: flex-start; }
+  .canvas-viewport.is-zoomed {
+    align-items: flex-start;
+    justify-content: flex-start;
+    padding: 0;
+    background-image: radial-gradient(rgba(128, 134, 139, 0.16) 1px, transparent 1px);
+    background-size: 16px 16px;
+  }
+
+  .stage-pad {
+    display: inline-block;
+    flex-shrink: 0;
+    line-height: 0;
+  }
 
   .stage-frame {
     position: relative;
@@ -947,6 +959,16 @@
     outline: 1px solid var(--border);
     background: var(--surface);
     flex-shrink: 0;
+  }
+
+  .canvas-viewport.is-zoomed .stage-frame,
+  .canvas-viewport.is-zoomed .compare-container {
+    box-shadow: 0 2px 16px rgba(0, 0, 0, 0.12);
+  }
+
+  [data-theme="dark"] .canvas-viewport.is-zoomed .stage-frame,
+  [data-theme="dark"] .canvas-viewport.is-zoomed .compare-container {
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.45);
   }
 
   .stage-img {
@@ -1605,9 +1627,27 @@ let compareSplitPct = 50;
 let lastRunOptionSignature = '';
 let runErrorTimer = null;
 let pulseSeq = 0;
+let stageLoadSeq = 0;
 let lastWheelStepTs = 0;
 let prefetchTimer = null;
 let resizeRaf = 0;
+
+// Persistent Smart Focus camera state (dead-zone + adaptive zoom-out + soft overscroll)
+const OVERSCROLL_RATIO = 0.35;         // Soft 35% viewport overscroll padding on each side
+const SAFE_ZONE_HALF = 0.28;           // Central 56% safe zone (±28% from viewport center)
+const ADAPTIVE_TARGET_HALF = 0.34;     // Target margin (±34%) when zooming out in place
+const ADAPTIVE_MIN_SCALE_RATIO = 0.68; // Max ~32% gentle zoom-out before re-centering
+let smartCamera = {
+  active: false,
+  scale: 0,
+  centerX: 0, // natural image px
+  centerY: 0, // natural image px
+  natW: 0,
+  natH: 0,
+  padX: 0,
+  padY: 0,
+};
+let forceCameraReset = true;
 
 // Transient narrow-viewport drawer states (keep desktop prefs clean!)
 let narrowInspectorOpen = false;
@@ -1953,6 +1993,9 @@ async function switchRun(runName) {
     currentIdx = 0;
     manualZoomScale = null;
     compareSplitPct = 50;
+    smartCamera.active = false;
+    forceCameraReset = true;
+    clearImageCache();
     pulseSeq++;
     renderAll();
   } catch (e) {
@@ -2286,23 +2329,167 @@ function buildScreenSpaceMarkerLayer(ev, includePulse) {
 }
 
 /* ── Smart Focus & Zoom Sizing ─────────────────────────────── */
-function computeDisplayScale(natW, natH, vpW, vpH, ev) {
-  const fitScale = Math.min(1, vpW / natW, vpH / natH);
+function syncCameraFromViewport(viewport) {
+  if (!smartCamera.active || !viewport || smartCamera.scale <= 0) return;
+  if (!viewport.classList.contains('is-zoomed')) return;
+  const vpW = viewport.clientWidth;
+  const vpH = viewport.clientHeight;
+  if (vpW <= 0 || vpH <= 0) return;
+  smartCamera.centerX = (viewport.scrollLeft + vpW / 2 - smartCamera.padX) / smartCamera.scale;
+  smartCamera.centerY = (viewport.scrollTop + vpH / 2 - smartCamera.padY) / smartCamera.scale;
+}
+
+function computeBaseSmartScale(natW, natH, rawVpW, rawVpH, fitScale, ev) {
+  const dpr = Math.max(1, window.devicePixelRatio || 1);
+  const maxScale = (natW >= 2400 && dpr > 1) ? Math.min(1.0, 0.92 / dpr) : 1.0;
+  const isPortrait = natH > natW * 1.15;
+  let scale;
+
+  if (isPortrait) {
+    // Portrait mobile: keep width comfortable (<= 82% of viewport), gentle vertical focus
+    const maxWidthScale = (rawVpW * 0.82) / natW;
+    const readingScale = 0.55 / Math.max(1.0, Math.min(2.0, natW / 1080));
+    scale = Math.min(maxScale, maxWidthScale, Math.max(fitScale * 1.25, readingScale));
+  } else {
+    // Landscape desktop: anchor to a consistent CSS reading scale (~22 CSS px per button)
+    // independent of viewport width, so maximizing the window reveals MORE content instead
+    // of blowing up the image; floor gently at 1.22x fitScale and cap below real-life DPI.
+    const shortSide = Math.min(natW, natH);
+    const estDpi = Math.max(1.0, Math.min(1.85, shortSide / 1080));
+    const readingScale = 0.64 / estDpi;
+    scale = Math.min(maxScale, Math.max(fitScale * 1.22, readingScale));
+  }
+
+  // If the step has a large target bounding box, cap scale so the box fits within ~68% of viewport
+  if (ev && ev.box) {
+    const boxNatW = Math.max(1, (ev.box.x2 - ev.box.x1) * natW);
+    const boxNatH = Math.max(1, (ev.box.y2 - ev.box.y1) * natH);
+    const boxCap = Math.min((rawVpW * 0.68) / boxNatW, (rawVpH * 0.68) / boxNatH);
+    if (boxCap < scale) {
+      scale = Math.max(fitScale * 1.12, boxCap);
+    }
+  }
+  return scale;
+}
+
+function computeDisplayPlan(natW, natH, rawVpW, rawVpH, ev, smoothScroll) {
+  const fitVpW = Math.max(240, rawVpW - 32);
+  const fitVpH = Math.max(180, rawVpH - 32);
+  const fitScale = Math.min(1, fitVpW / natW, fitVpH / natH);
+
   if (typeof manualZoomScale === 'number') {
-    return { scale: manualZoomScale, isZoomed: true, centered: false };
+    smartCamera.active = false;
+    return { scale: manualZoomScale, isZoomed: manualZoomScale > fitScale * 1.02, centered: false, animate: false };
   }
+
   const mode = PREFS.preferredZoomMode || 'fit';
-  if (mode === '100') return { scale: 1.0, isZoomed: 1.0 > fitScale * 1.02, centered: true };
-  if (mode === 'smart') {
-    const targetPt = ev && (ev.point || ev.planner_point);
-    const isLarge = natW > vpW * 1.15 || natH > vpH * 1.15;
-    if (!targetPt || !isLarge) return { scale: fitScale, isZoomed: false, centered: false };
-    let smartScale = vpW / 1500;
-    if (natW > 2000) smartScale = Math.min(1.0, Math.max(fitScale * 1.25, smartScale));
-    else smartScale = Math.min(1.5, Math.max(1.0, smartScale));
-    return { scale: smartScale, isZoomed: smartScale > fitScale * 1.02, centered: true };
+  if (mode === '100') {
+    smartCamera.active = false;
+    const isZoomed = 1.0 > fitScale * 1.02;
+    const pt = ev && (ev.point || ev.planner_point);
+    return {
+      scale: 1.0,
+      isZoomed,
+      centered: Boolean(isZoomed && pt),
+      centerX: pt ? pt.x * natW : natW / 2,
+      centerY: pt ? pt.y * natH : natH / 2,
+      animate: Boolean(smoothScroll),
+    };
   }
-  return { scale: fitScale, isZoomed: false, centered: false };
+
+  if (mode === 'smart') {
+    const isLarge = natW > fitVpW * 1.15 || natH > fitVpH * 1.15;
+    if (!isLarge) {
+      smartCamera.active = false;
+      return { scale: fitScale, isZoomed: false, centered: false, animate: false };
+    }
+
+    const baseScale = computeBaseSmartScale(natW, natH, rawVpW, rawVpH, fitScale, ev);
+    const pt = ev && (ev.point || ev.planner_point);
+    const canReuse = !forceCameraReset && smartCamera.active &&
+      smartCamera.natW === natW && smartCamera.natH === natH && smartCamera.scale > 0;
+
+    // Step without coordinates: preserve previous smart camera instead of snapping to fit
+    if (!pt) {
+      if (canReuse) {
+        return {
+          scale: smartCamera.scale,
+          isZoomed: smartCamera.scale > fitScale * 1.02,
+          centered: true,
+          centerX: smartCamera.centerX,
+          centerY: smartCamera.centerY,
+          animate: false,
+          persistSmart: true,
+        };
+      }
+      smartCamera.active = false;
+      return { scale: fitScale, isZoomed: false, centered: false, animate: false };
+    }
+
+    const ptX = pt.x * natW;
+    const ptY = pt.y * natH;
+
+    if (!canReuse) {
+      forceCameraReset = false;
+      return {
+        scale: baseScale,
+        isZoomed: baseScale > fitScale * 1.02,
+        centered: true,
+        centerX: ptX,
+        centerY: ptY,
+        animate: Boolean(smoothScroll),
+        persistSmart: true,
+      };
+    }
+
+    // Tier 1: Inside central safe zone -> hold camera completely still
+    const dxNat = Math.abs(ptX - smartCamera.centerX);
+    const dyNat = Math.abs(ptY - smartCamera.centerY);
+    if (dxNat * smartCamera.scale <= rawVpW * SAFE_ZONE_HALF &&
+        dyNat * smartCamera.scale <= rawVpH * SAFE_ZONE_HALF) {
+      return {
+        scale: smartCamera.scale,
+        isZoomed: smartCamera.scale > fitScale * 1.02,
+        centered: true,
+        centerX: smartCamera.centerX,
+        centerY: smartCamera.centerY,
+        animate: false,
+        persistSmart: true,
+      };
+    }
+
+    // Tier 2: Slightly outside safe zone -> gently zoom out in place (keep anchor center)
+    const reqScaleX = dxNat > 1 ? (rawVpW * ADAPTIVE_TARGET_HALF) / dxNat : Infinity;
+    const reqScaleY = dyNat > 1 ? (rawVpH * ADAPTIVE_TARGET_HALF) / dyNat : Infinity;
+    const neededScale = Math.min(smartCamera.scale, reqScaleX, reqScaleY);
+    const minAdaptiveScale = Math.max(fitScale * 1.05, baseScale * ADAPTIVE_MIN_SCALE_RATIO);
+
+    if (neededScale >= minAdaptiveScale) {
+      return {
+        scale: neededScale,
+        isZoomed: neededScale > fitScale * 1.02,
+        centered: true,
+        centerX: smartCamera.centerX,
+        centerY: smartCamera.centerY,
+        animate: false,
+        persistSmart: true,
+      };
+    }
+
+    // Tier 3: Far jump -> smoothly re-center on new target at base smart scale
+    return {
+      scale: baseScale,
+      isZoomed: baseScale > fitScale * 1.02,
+      centered: true,
+      centerX: ptX,
+      centerY: ptY,
+      animate: Boolean(smoothScroll),
+      persistSmart: true,
+    };
+  }
+
+  smartCamera.active = false;
+  return { scale: fitScale, isZoomed: false, centered: false, animate: false };
 }
 
 function updateZoomButtons() {
@@ -2320,12 +2507,22 @@ function updateZoomButtons() {
 }
 
 function sizeAndScrollStage(imgEl, viewport, containerEl, ev, smoothScroll) {
-  if (!imgEl || !viewport || !imgEl.naturalWidth || !imgEl.naturalHeight) return;
-  const vpW = Math.max(240, viewport.clientWidth - 32);
-  const vpH = Math.max(180, viewport.clientHeight - 32);
-  const res = computeDisplayScale(imgEl.naturalWidth, imgEl.naturalHeight, vpW, vpH, ev);
-  const targetW = Math.round(imgEl.naturalWidth * res.scale);
-  const targetH = Math.round(imgEl.naturalHeight * res.scale);
+  if (!imgEl || !viewport || !imgEl.naturalWidth || !imgEl.naturalHeight) return null;
+  const rawVpW = Math.max(240, viewport.clientWidth);
+  const rawVpH = Math.max(180, viewport.clientHeight);
+  const natW = imgEl.naturalWidth;
+  const natH = imgEl.naturalHeight;
+
+  const plan = computeDisplayPlan(natW, natH, rawVpW, rawVpH, ev, smoothScroll);
+  const targetW = Math.round(natW * plan.scale);
+  const targetH = Math.round(natH * plan.scale);
+  const padX = plan.isZoomed ? Math.round(rawVpW * OVERSCROLL_RATIO) : 0;
+  const padY = plan.isZoomed ? Math.round(rawVpH * OVERSCROLL_RATIO) : 0;
+
+  const padEl = document.getElementById('stagePad');
+  if (padEl) {
+    padEl.style.padding = plan.isZoomed ? `${padY}px ${padX}px` : '0';
+  }
 
   imgEl.style.width = targetW + 'px';
   imgEl.style.height = targetH + 'px';
@@ -2333,22 +2530,41 @@ function sizeAndScrollStage(imgEl, viewport, containerEl, ev, smoothScroll) {
     containerEl.style.width = targetW + 'px';
     containerEl.style.height = targetH + 'px';
   }
-  viewport.classList.toggle('is-zoomed', res.isZoomed);
-  imgEl.classList.toggle('is-zoomed', res.isZoomed);
+  viewport.classList.toggle('is-zoomed', plan.isZoomed);
+  imgEl.classList.toggle('is-zoomed', plan.isZoomed);
 
-  if (res.centered && res.isZoomed) {
-    const pt = ev && (ev.point || ev.planner_point);
-    if (pt) {
-      const targetX = pt.x * targetW + (containerEl ? containerEl.offsetLeft : 0);
-      const targetY = pt.y * targetH + (containerEl ? containerEl.offsetTop : 0);
-      const maxLeft = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
-      const maxTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
-      const nextLeft = Math.min(maxLeft, Math.max(0, targetX - viewport.clientWidth / 2));
-      const nextTop = Math.min(maxTop, Math.max(0, targetY - viewport.clientHeight / 2));
-      if (viewport.scrollTo && smoothScroll) viewport.scrollTo({ left: nextLeft, top: nextTop, behavior: 'smooth' });
-      else { viewport.scrollLeft = nextLeft; viewport.scrollTop = nextTop; }
+  if (plan.centered && plan.isZoomed) {
+    const targetX = padX + plan.centerX * plan.scale;
+    const targetY = padY + plan.centerY * plan.scale;
+    const maxLeft = Math.max(0, targetW + padX * 2 - rawVpW);
+    const maxTop = Math.max(0, targetH + padY * 2 - rawVpH);
+    const nextLeft = Math.min(maxLeft, Math.max(0, Math.round(targetX - rawVpW / 2)));
+    const nextTop = Math.min(maxTop, Math.max(0, Math.round(targetY - rawVpH / 2)));
+
+    if (viewport.scrollTo && plan.animate) {
+      viewport.scrollTo({ left: nextLeft, top: nextTop, behavior: 'smooth' });
+    } else {
+      viewport.scrollLeft = nextLeft;
+      viewport.scrollTop = nextTop;
     }
+
+    if (plan.persistSmart) {
+      smartCamera = {
+        active: true,
+        scale: plan.scale,
+        centerX: (nextLeft + rawVpW / 2 - padX) / plan.scale,
+        centerY: (nextTop + rawVpH / 2 - padY) / plan.scale,
+        natW,
+        natH,
+        padX,
+        padY,
+      };
+    }
+  } else if (plan.persistSmart) {
+    smartCamera.active = false;
   }
+
+  return plan;
 }
 
 function scheduleStageRefit() {
@@ -2367,18 +2583,100 @@ function scheduleStageRefit() {
   });
 }
 
+/* ── Decoded Image LRU Cache & Neighborhood Prefetch ───────── */
+const IMAGE_CACHE_MAX = 18;
+const imageCache = new Map(); // url -> { img, ready, failed, promise }
+let prefetchSeq = 0;
+
+function clearImageCache() {
+  imageCache.clear();
+  prefetchSeq++;
+}
+
+function preloadImage(url) {
+  if (!url) return Promise.resolve(null);
+  const existing = imageCache.get(url);
+  if (existing) {
+    imageCache.delete(url);
+    imageCache.set(url, existing);
+    return existing.promise;
+  }
+  const img = new Image();
+  img.decoding = 'async';
+  const entry = { img, ready: false, failed: false, promise: null };
+  entry.promise = new Promise(function(resolve) {
+    let settled = false;
+    function finish(ok) {
+      if (settled) return;
+      settled = true;
+      entry.ready = ok && img.naturalWidth > 0;
+      entry.failed = !entry.ready;
+      resolve(entry);
+    }
+    function decodeAndFinish() {
+      if (typeof img.decode === 'function') {
+        img.decode().then(function() { finish(true); }, function() { finish(true); });
+      } else {
+        finish(true);
+      }
+    }
+    img.onload = decodeAndFinish;
+    img.onerror = function() { finish(false); };
+    img.src = url;
+    if (img.complete && img.naturalWidth > 0) decodeAndFinish();
+  });
+  imageCache.set(url, entry);
+  while (imageCache.size > IMAGE_CACHE_MAX) {
+    const oldestKey = imageCache.keys().next().value;
+    imageCache.delete(oldestKey);
+  }
+  return entry.promise;
+}
+
 function scheduleNextStepPrefetch() {
   if (prefetchTimer) { clearTimeout(prefetchTimer); prefetchTimer = null; }
-  const nextEv = (REPORT.events || [])[currentIdx + 1];
-  if (!nextEv) return;
+  const events = REPORT.events || [];
+  if (!events.length) return;
+  const seq = ++prefetchSeq;
+  const prefTab = PREFS.preferredTab || 'before';
+
+  // Priority queue: immediate neighbors (+1, -1), current alternate tab, then +2, +3, -2
+  const urls = [];
+  const seen = new Set();
+  function enqueue(u) {
+    if (u && !seen.has(u)) { seen.add(u); urls.push(u); }
+  }
+  function enqueueStep(idx, includeBoth) {
+    const stepEv = events[idx];
+    if (!stepEv) return;
+    const b = getBeforeSource(stepEv).url;
+    const a = getStepArtifacts(stepEv).after;
+    if (includeBoth || prefTab === 'compare') { enqueue(b); enqueue(a); }
+    else if (prefTab === 'after') { enqueue(a || b); }
+    else { enqueue(b); }
+  }
+
+  enqueueStep(currentIdx + 1, false);
+  enqueueStep(currentIdx - 1, false);
+  enqueueStep(currentIdx, true); // keep before/after toggle instant on current step
+  enqueueStep(currentIdx + 2, false);
+  enqueueStep(currentIdx + 3, false);
+  enqueueStep(currentIdx - 2, false);
+
+  if (!urls.length) return;
   prefetchTimer = setTimeout(function() {
-    const before = getBeforeSource(nextEv);
-    if (before.url) {
-      const img = new Image();
-      img.decoding = 'async';
-      img.src = before.url;
+    let i = 0;
+    function next() {
+      if (seq !== prefetchSeq || i >= urls.length) return;
+      const u = urls[i++];
+      const cached = imageCache.get(u);
+      if (cached && cached.ready) { next(); return; }
+      preloadImage(u).then(next);
     }
-  }, 180);
+    // Decode up to 2 neighbors concurrently
+    next();
+    next();
+  }, 40);
 }
 
 /* ── Center Stage ──────────────────────────────────────────── */
@@ -2431,7 +2729,7 @@ function renderStage() {
   });
 
   const hasMarkers = Boolean(ev.point || ev.planner_point || ev.box);
-  smartBtn.disabled = !Boolean(ev.point || ev.planner_point);
+  smartBtn.disabled = PREFS.preferredZoomMode !== 'smart' && !Boolean(ev.point || ev.planner_point);
 
   const showLive = effectiveView === 'after' ? false : shouldShowLiveMarkers(ev, before.isRaw);
   markersBtn.disabled = !hasMarkers || effectiveView === 'after';
@@ -2448,28 +2746,34 @@ function renderStage() {
     const fadeRight = compareSplitPct > 82 ? ' is-faded' : '';
     const leftMarkers = showLive ? buildScreenSpaceMarkerLayer(ev, false) : '';
     viewport.innerHTML = `
-      <div class="compare-container" id="compareBox" style="--split:${compareSplitPct}%">
-        <img class="compare-img-base" id="compareAfterImg" decoding="async" src="${esc(arts.after)}" alt="After action screenshot" draggable="false" />
-        <div class="compare-overlay">
-          <img decoding="async" src="${esc(before.url)}" alt="Before action screenshot" draggable="false" />
-          ${leftMarkers}
+      <div class="stage-pad" id="stagePad">
+        <div class="compare-container" id="compareBox" style="--split:${compareSplitPct}%">
+          <img class="compare-img-base" id="compareAfterImg" decoding="async" src="${esc(arts.after)}" alt="After action screenshot" draggable="false" />
+          <div class="compare-overlay">
+            <img decoding="async" src="${esc(before.url)}" alt="Before action screenshot" draggable="false" />
+            ${leftMarkers}
+          </div>
+          <span class="compare-tag left${fadeLeft}" id="compareTagLeft">Before</span>
+          <span class="compare-tag right${fadeRight}" id="compareTagRight">After</span>
+          <div class="compare-divider" aria-hidden="true"></div>
+          <button type="button" class="compare-handle" id="compareHandle" role="slider"
+                  aria-label="Before and After comparison slider"
+                  aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(compareSplitPct)}"
+                  title="Drag to compare · Double-click to reset">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="6 12 2.5 8 6 4"/><polyline points="10 4 13.5 8 10 12"/>
+            </svg>
+          </button>
         </div>
-        <span class="compare-tag left${fadeLeft}" id="compareTagLeft">Before</span>
-        <span class="compare-tag right${fadeRight}" id="compareTagRight">After</span>
-        <div class="compare-divider" aria-hidden="true"></div>
-        <button type="button" class="compare-handle" id="compareHandle" role="slider"
-                aria-label="Before and After comparison slider"
-                aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(compareSplitPct)}"
-                title="Drag to compare · Double-click to reset">
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <polyline points="6 12 2.5 8 6 4"/><polyline points="10 4 13.5 8 10 12"/>
-          </svg>
-        </button>
       </div>
     `;
+    const loadToken = ++stageLoadSeq;
     const afterImg = document.getElementById('compareAfterImg');
     const compareBox = document.getElementById('compareBox');
-    const onReady = function() { sizeAndScrollStage(afterImg, viewport, compareBox, ev, true); };
+    const onReady = function() {
+      if (loadToken !== stageLoadSeq) return;
+      sizeAndScrollStage(afterImg, viewport, compareBox, ev, true);
+    };
     if (afterImg.complete && afterImg.naturalWidth > 0) onReady();
     else afterImg.addEventListener('load', onReady, { once: true });
     bindCompareSlider();
@@ -2486,26 +2790,62 @@ function renderStage() {
   }
 
   const liveOverlay = showLive ? buildScreenSpaceMarkerLayer(ev, true) : '';
-  viewport.innerHTML = `
-    <div class="stage-frame" id="stageFrame">
-      <img id="stageImg" class="stage-img" decoding="async" src="${esc(imgSrc)}" alt="Step ${ev.step} ${effectiveView} screenshot" draggable="false" />
-      ${liveOverlay}
-    </div>`;
+  let imgEl = document.getElementById('stageImg');
+  let frameEl = document.getElementById('stageFrame');
+  const padEl = document.getElementById('stagePad');
+  const canReuseStage = Boolean(imgEl && frameEl && padEl && viewport.contains(padEl));
 
-  const imgEl = document.getElementById('stageImg');
-  const frameEl = document.getElementById('stageFrame');
+  const loadToken = ++stageLoadSeq;
 
-  // Attach unified drag-to-pan (when zoomed) or click-to-zoom (when fit)
-  bindStageInteract(imgEl, viewport);
+  function applyStageState() {
+    if (loadToken !== stageLoadSeq) return;
+    const curImg = document.getElementById('stageImg');
+    const curFrame = document.getElementById('stageFrame');
+    if (!curImg || !curFrame) return;
+    const plan = sizeAndScrollStage(curImg, viewport, curFrame, ev, true);
+    const zoomNote = plan && plan.isZoomed ? ` · ${Math.round(plan.scale * 100)}%` : '';
+    statusEl.textContent = `Step ${currentIdx + 1}/${REPORT.events.length} · ${curImg.naturalWidth}×${curImg.naturalHeight}${zoomNote}`;
+  }
 
-  const onReady = function() {
-    sizeAndScrollStage(imgEl, viewport, frameEl, ev, true);
-    statusEl.textContent = `Step ${currentIdx + 1}/${REPORT.events.length} · ${imgEl.naturalWidth}×${imgEl.naturalHeight}`;
-  };
-  if (imgEl.complete && imgEl.naturalWidth > 0) onReady();
-  else {
-    statusEl.textContent = `Step ${currentIdx + 1}/${REPORT.events.length}`;
-    imgEl.addEventListener('load', onReady, { once: true });
+  if (canReuseStage) {
+    // Atomic double-buffered swap: keep previous frame on screen until new image is decoded
+    const commitReuse = function() {
+      if (loadToken !== stageLoadSeq) return;
+      if (imgEl.getAttribute('src') !== imgSrc) {
+        imgEl.setAttribute('src', imgSrc);
+      }
+      const oldMarkers = frameEl.querySelector('.marker-layer');
+      if (oldMarkers) oldMarkers.remove();
+      if (liveOverlay) frameEl.insertAdjacentHTML('beforeend', liveOverlay);
+      imgEl.alt = `Step ${ev.step} ${effectiveView} screenshot`;
+      if (imgEl.complete && imgEl.naturalWidth > 0) applyStageState();
+      else imgEl.addEventListener('load', applyStageState, { once: true });
+    };
+
+    const cached = imageCache.get(imgSrc);
+    if (imgEl.getAttribute('src') === imgSrc || (cached && cached.ready)) {
+      commitReuse();
+    } else {
+      statusEl.textContent = `Step ${currentIdx + 1}/${REPORT.events.length} · Loading…`;
+      preloadImage(imgSrc).then(commitReuse);
+    }
+  } else {
+    viewport.innerHTML = `
+      <div class="stage-pad" id="stagePad">
+        <div class="stage-frame" id="stageFrame">
+          <img id="stageImg" class="stage-img" decoding="sync" src="${esc(imgSrc)}" alt="Step ${ev.step} ${effectiveView} screenshot" draggable="false" />
+          ${liveOverlay}
+        </div>
+      </div>`;
+    imgEl = document.getElementById('stageImg');
+    frameEl = document.getElementById('stageFrame');
+    bindStageInteract(imgEl, viewport);
+    preloadImage(imgSrc);
+    if (imgEl.complete && imgEl.naturalWidth > 0) applyStageState();
+    else {
+      statusEl.textContent = `Step ${currentIdx + 1}/${REPORT.events.length}`;
+      imgEl.addEventListener('load', applyStageState, { once: true });
+    }
   }
   scheduleNextStepPrefetch();
 }
@@ -2537,6 +2877,7 @@ function bindStageInteract(imgEl, viewport) {
     imgEl.classList.remove('is-panning');
     try { imgEl.releasePointerCapture(e.pointerId); } catch (err) {}
     if (!moved) toggleZoom();
+    else syncCameraFromViewport(viewport);
   }
   imgEl.addEventListener('pointerup', endPan);
   imgEl.addEventListener('pointercancel', function() {
@@ -2871,6 +3212,7 @@ function renderAll() {
 function selectStep(idx) {
   const len = (REPORT.events || []).length;
   if (idx < 0 || idx >= len) return;
+  syncCameraFromViewport(document.getElementById('canvasViewport'));
   const prevIdx = currentIdx;
   currentIdx = idx;
   manualZoomScale = null;
@@ -2881,12 +3223,14 @@ function selectStep(idx) {
 }
 
 function setView(v) {
+  syncCameraFromViewport(document.getElementById('canvasViewport'));
   PREFS.preferredTab = v;
   savePrefs();
   renderStage();
 }
 
 function toggleMarkers() {
+  syncCameraFromViewport(document.getElementById('canvasViewport'));
   const ev = (REPORT.events || [])[currentIdx];
   const before = getBeforeSource(ev);
   PREFS.preferredMarkers = !shouldShowLiveMarkers(ev, before.isRaw);
@@ -2897,6 +3241,7 @@ function toggleMarkers() {
 function setZoom(z) {
   manualZoomScale = null;
   PREFS.preferredZoomMode = z === 1 ? '100' : String(z);
+  forceCameraReset = true;
   savePrefs();
   renderStage();
 }
@@ -2908,6 +3253,7 @@ function toggleZoom() {
   } else {
     PREFS.preferredZoomMode = PREFS.preferredZoomMode === 'fit' ? '100' : 'fit';
   }
+  forceCameraReset = true;
   savePrefs();
   renderStage();
 }
@@ -2924,6 +3270,7 @@ function toggleSmartFocus() {
     PREFS.preferredZoomMode = 'smart';
     pulseSeq++;
   }
+  forceCameraReset = true;
   savePrefs();
   renderStage();
 }
@@ -2931,6 +3278,7 @@ function toggleSmartFocus() {
 function stepZoom(delta) {
   const base = typeof manualZoomScale === 'number' ? manualZoomScale : (PREFS.preferredZoomMode === '100' ? 1 : 1);
   manualZoomScale = Math.max(0.5, Math.min(3, Math.round((base + delta) * 100) / 100));
+  smartCamera.active = false;
   renderStage();
 }
 
@@ -3011,6 +3359,9 @@ window.addEventListener('message', function(e) {
     currentIdx = 0;
     manualZoomScale = null;
     compareSplitPct = 50;
+    smartCamera.active = false;
+    forceCameraReset = true;
+    clearImageCache();
     pulseSeq++;
     document.title = 'Iris Trace Viewer — ' + activeRunName;
     renderAll();
