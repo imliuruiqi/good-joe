@@ -48,6 +48,8 @@ class TraceConfig(BaseModel):
     enabled: bool = False
     output_dir: Path = Path(".iris_traces")
     save_raw_screenshots: bool = False
+    max_image_size: int | None = Field(default=None, ge=320)
+    async_writes: bool = False
 
 
 class CacheConfig(BaseModel):

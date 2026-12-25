@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import contextlib
 import json
@@ -140,6 +141,28 @@ class OpenAIVisionGrounder:
         self._timeout_s = timeout_s
         self._jpeg_quality = jpeg_quality
         self._external_client = client
+        self._owned_client: httpx.AsyncClient | None = None
+        self._owned_loop: asyncio.AbstractEventLoop | None = None
+
+    def _get_client(self) -> httpx.AsyncClient:
+        if self._external_client is not None:
+            return self._external_client
+        loop = asyncio.get_running_loop()
+        if (
+            self._owned_client is None
+            or self._owned_client.is_closed
+            or self._owned_loop is not loop
+        ):
+            self._owned_client = httpx.AsyncClient(timeout=self._timeout_s)
+            self._owned_loop = loop
+        return self._owned_client
+
+    async def aclose(self) -> None:
+        """Close the internally managed HTTP connection pool, if any."""
+        if self._owned_client is not None and not self._owned_client.is_closed:
+            await self._owned_client.aclose()
+        self._owned_client = None
+        self._owned_loop = None
 
     def _headers(self) -> dict[str, str]:
         headers = {"Content-Type": "application/json"}
@@ -160,10 +183,7 @@ class OpenAIVisionGrounder:
             return fallback.status_code == 200
 
         try:
-            if self._external_client is not None:
-                return await _probe(self._external_client)
-            async with httpx.AsyncClient(timeout=5.0) as client:
-                return await _probe(client)
+            return await _probe(self._get_client())
         except httpx.HTTPError:
             return False
 
@@ -203,13 +223,9 @@ class OpenAIVisionGrounder:
 
         url = _chat_completions_url(self._base_url)
         try:
-            if self._external_client is not None:
-                resp = await self._external_client.post(
-                    url, json=payload, headers=self._headers(), timeout=self._timeout_s
-                )
-            else:
-                async with httpx.AsyncClient(timeout=self._timeout_s) as client:
-                    resp = await client.post(url, json=payload, headers=self._headers())
+            resp = await self._get_client().post(
+                url, json=payload, headers=self._headers(), timeout=self._timeout_s
+            )
             resp.raise_for_status()
             data: dict[str, Any] = resp.json()
         except httpx.HTTPError as exc:

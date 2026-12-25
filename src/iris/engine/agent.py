@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any, TypeVar
 
 from pydantic import BaseModel
@@ -628,6 +628,7 @@ class AsyncAgent:
         raise_on_max_steps: bool = False,
         dry_run: bool | None = None,
         expect: str | None = None,
+        on_step: Callable[[StepRecord], None] | None = None,
     ) -> TaskResult:
         """Autonomously execute `goal` via Observe -> Plan -> Ground -> Act -> Verify loop.
 
@@ -740,6 +741,9 @@ class AsyncAgent:
                                     summary=summary,
                                 )
                             )
+                    flush_fn = getattr(self._primitives.tracer, "flush", None)
+                    if callable(flush_fn):
+                        await flush_fn()
                     return task_result
 
                 if plan.action == "fail":
@@ -881,6 +885,8 @@ class AsyncAgent:
                     timings=timings,
                 )
                 run_steps.append(record)
+                if on_step is not None:
+                    on_step(record)
 
                 raw_grounder_text = exec_result.details.get("grounder_raw_text")
                 if isinstance(raw_grounder_text, str):

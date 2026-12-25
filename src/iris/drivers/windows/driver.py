@@ -94,6 +94,12 @@ class WindowsDriver:
         """Release underlying DXGI/GDI capture resources."""
         self._capturer.close()
 
+    def __enter__(self) -> WindowsDriver:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.close()
+
     def _configure_win32_prototypes(self) -> None:
         self._user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(Win32Input), ctypes.c_int]
         self._user32.SendInput.restype = wintypes.UINT

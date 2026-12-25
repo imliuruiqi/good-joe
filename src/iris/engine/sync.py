@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Coroutine, Sequence
+from collections.abc import Callable, Coroutine, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 
 from dotenv import load_dotenv
 from pydantic import BaseModel
@@ -96,7 +96,13 @@ def build_primitives(
         else vision
     )
     resolved_tracer: Tracer | None = (
-        LocalArtifactTracer(tracer) if isinstance(tracer, (str, Path)) else tracer
+        LocalArtifactTracer(
+            tracer,
+            max_image_size=resolved_config.trace.max_image_size,
+            async_writes=resolved_config.trace.async_writes,
+        )
+        if isinstance(tracer, (str, Path))
+        else tracer
     )
 
     return AsyncPrimitives(
@@ -264,6 +270,24 @@ class _SyncEngineBase[TEngine: (AsyncPrimitives, AsyncAgent)]:
             )
         )
 
+    def close(self) -> None:
+        """Release underlying driver handles and flush any pending trace artifacts."""
+        engine = self._async
+        driver = engine.driver if isinstance(engine, AsyncPrimitives) else engine.primitives.driver
+        tracer = engine.tracer if isinstance(engine, AsyncPrimitives) else engine.primitives.tracer
+        close_driver = getattr(driver, "close", None)
+        if callable(close_driver):
+            close_driver()
+        close_tracer = getattr(tracer, "close", None)
+        if callable(close_tracer):
+            close_tracer()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.close()
+
 
 class Iris(_SyncEngineBase[AsyncPrimitives]):
     """Synchronous ergonomic facade wrapping stateless `AsyncPrimitives`."""
@@ -343,6 +367,7 @@ class Agent(_SyncEngineBase[AsyncAgent]):
         raise_on_max_steps: bool = False,
         dry_run: bool | None = None,
         expect: str | None = None,
+        on_step: Callable[[StepRecord], None] | None = None,
     ) -> TaskResult:
         return run_sync(
             self._async.act(
@@ -352,6 +377,7 @@ class Agent(_SyncEngineBase[AsyncAgent]):
                 raise_on_max_steps=raise_on_max_steps,
                 dry_run=dry_run,
                 expect=expect,
+                on_step=on_step,
             )
         )
 

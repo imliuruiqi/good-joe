@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import math
 from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -382,14 +383,49 @@ class LocalArtifactTracer:
         run_name: str | None = None,
         save_raw_screenshots: bool = True,
         auto_html_report: bool = True,
+        max_image_size: int | None = None,
+        async_writes: bool = False,
     ) -> None:
         base = Path(output_dir)
         resolved_name = run_name or datetime.now(UTC).strftime("run_%Y%m%d_%H%M%S")
         self._run_dir = base / resolved_name
         self._save_raw = save_raw_screenshots
         self._auto_html = auto_html_report
+        self._max_image_size = max_image_size
+        self._async_writes = async_writes
+        self._executor: ThreadPoolExecutor | None = (
+            ThreadPoolExecutor(max_workers=1, thread_name_prefix="iris-trace")
+            if async_writes
+            else None
+        )
+        self._pending: list[Future[None]] = []
         self._run_dir.mkdir(parents=True, exist_ok=True)
         self._events_path = self._run_dir / "trace.jsonl"
+
+    def _prepare_image_for_disk(self, image: Image.Image) -> Image.Image:
+        if self._max_image_size is None or max(image.size) <= self._max_image_size:
+            return image
+        resized = image.copy()
+        resized.thumbnail((self._max_image_size, self._max_image_size), Image.Resampling.BILINEAR)
+        return resized
+
+    def flush_sync(self) -> None:
+        """Wait for any background trace writes to complete."""
+        for fut in self._pending:
+            fut.result()
+        self._pending.clear()
+
+    async def flush(self) -> None:
+        """Asynchronously wait for any background trace writes to complete."""
+        if self._pending:
+            await asyncio.to_thread(self.flush_sync)
+
+    def close(self) -> None:
+        """Flush pending writes and shut down the background writer thread."""
+        self.flush_sync()
+        if self._executor is not None:
+            self._executor.shutdown(wait=True)
+            self._executor = None
 
     @property
     def run_dir(self) -> Path:
@@ -432,17 +468,23 @@ class LocalArtifactTracer:
                 succeeded=event.succeeded,
             )
             annotated_path = self._run_dir / f"{prefix}.png"
-            annotated.save(annotated_path, format="PNG", compress_level=1)
+            self._prepare_image_for_disk(annotated).save(
+                annotated_path, format="PNG", compress_level=1
+            )
             artifacts["annotated_screenshot"] = annotated_path.name
 
             if self._save_raw:
                 raw_path = self._run_dir / f"{prefix}_raw.png"
-                screenshot.image.save(raw_path, format="PNG", compress_level=1)
+                self._prepare_image_for_disk(screenshot.image).save(
+                    raw_path, format="PNG", compress_level=1
+                )
                 artifacts["raw_screenshot"] = raw_path.name
 
         if after_screenshot is not None:
             after_path = self._run_dir / f"{prefix}_after.png"
-            after_screenshot.image.save(after_path, format="PNG", compress_level=1)
+            self._prepare_image_for_disk(after_screenshot.image).save(
+                after_path, format="PNG", compress_level=1
+            )
             artifacts["after_screenshot"] = after_path.name
 
         enriched = event.model_copy(
@@ -462,6 +504,17 @@ class LocalArtifactTracer:
         screenshot: Screenshot | None = None,
         after_screenshot: Screenshot | None = None,
     ) -> None:
+        if self._executor is not None:
+            self._pending = [f for f in self._pending if not f.done()]
+            self._pending.append(
+                self._executor.submit(
+                    self._record_sync,
+                    event,
+                    screenshot=screenshot,
+                    after_screenshot=after_screenshot,
+                )
+            )
+            return
         await asyncio.to_thread(
             self._record_sync,
             event,

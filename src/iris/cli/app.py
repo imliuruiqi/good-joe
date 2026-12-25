@@ -2,11 +2,7 @@
 
 from __future__ import annotations
 
-import contextlib
-import json
 import os
-import webbrowser
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -15,31 +11,28 @@ from dotenv import load_dotenv
 
 os.environ.setdefault("PYDANTIC_AI_NO_BANNER", "1")
 
+from iris.cli._format import (
+    cli_guard,
+    emit_json,
+    live_status,
+    log_live_step,
+    render_action_result,
+    render_doctor,
+    render_task_result,
+)
+from iris.cli.trace import trace_app
 from iris.core.config import DriverKind, GrounderKind, IrisConfig, OpenAIGrounderPreset
-from iris.core.errors import IrisError, VisionError
+from iris.core.errors import VisionError
 from iris.core.geometry import normalized_to_display_pixel
 from iris.drivers import create_driver, list_adb_devices
 from iris.engine.sync import Agent, Iris, run_sync
 from iris.grounders import create_grounder
 from iris.mcp_server import McpTransport, run_mcp_server
 from iris.serving.molmo import QuantBackend, export_quantized_molmo, run_molmo_server
-from iris.trace.server import serve_traces
-from iris.trace.viewer import (
-    generate_markdown_summary,
-    generate_trace_report,
-    list_trace_runs,
-    load_trace_events,
-    summarize_trace,
-)
 
 app = typer.Typer(
     name="iris",
     help="Pure-vision, AI-native, local-first GUI automation CLI.",
-    no_args_is_help=True,
-)
-trace_app = typer.Typer(
-    name="trace",
-    help="Inspect and open interactive HTML trace reports.",
     no_args_is_help=True,
 )
 app.add_typer(trace_app, name="trace")
@@ -91,19 +84,14 @@ TraceDirOpt = Annotated[
     Path | None,
     typer.Option("--trace-dir", help="Visual trace output dir (default: IRIS_TRACE_DIR)."),
 ]
+JsonOpt = Annotated[
+    bool,
+    typer.Option("--json", help="Emit strict machine-readable JSON (auto-enabled on pipes)."),
+]
 
 
-@contextlib.contextmanager
-def _cli_guard(*, exit_code: int = 1) -> Iterator[None]:
-    try:
-        yield
-    except IrisError as exc:
-        typer.echo(f"Error: {exc}", err=True)
-        raise typer.Exit(code=exit_code) from exc
-
-
-def _echo_json(payload: Any, *, indent: int | None = None) -> None:
-    typer.echo(json.dumps(payload, indent=indent, ensure_ascii=False))
+_cli_guard = cli_guard
+_echo_json = emit_json
 
 
 def _load_config() -> IrisConfig:
@@ -172,9 +160,10 @@ def doctor(
     grounder_url: GrounderUrlOpt = None,
     driver: DriverOpt = None,
     adb_serial: AdbSerialOpt = None,
+    json_output: JsonOpt = False,
 ) -> None:
     """Check target driver display geometry (Windows/Android) and Grounder server connectivity."""
-    with _cli_guard():
+    with _cli_guard(json_output=json_output):
         cfg = _load_config()
         resolved_driver_kind = driver or cfg.driver_kind
         resolved_serial = adb_serial if adb_serial is not None else cfg.adb_serial
@@ -185,16 +174,20 @@ def doctor(
             or (cfg.openai_grounder_url if resolved_kind == "openai" else cfg.molmo_url)
         )
 
-        drv = create_driver(
-            resolved_driver_kind,
-            config=cfg.driver,
-            adb_serial=resolved_serial,
-            adb_path=cfg.adb_path,
-            adb_server_port=cfg.adb_server_port,
-        )
-        display = drv.display_info()
-        grounder = create_grounder(cfg, kind=resolved_kind, base_url=resolved_url)
-        reachable = run_sync(grounder.health_check())
+        with live_status(
+            f"Checking {resolved_driver_kind} driver & {resolved_kind} grounder...",
+            json_output=json_output,
+        ):
+            drv = create_driver(
+                resolved_driver_kind,
+                config=cfg.driver,
+                adb_serial=resolved_serial,
+                adb_path=cfg.adb_path,
+                adb_server_port=cfg.adb_server_port,
+            )
+            display = drv.display_info()
+            grounder = create_grounder(cfg, kind=resolved_kind, base_url=resolved_url)
+            reachable = run_sync(grounder.health_check())
         payload: dict[str, Any] = {
             "driver": resolved_driver_kind,
             **(
@@ -217,7 +210,7 @@ def doctor(
                     server_port=cfg.adb_server_port,
                 )
             ]
-        _echo_json(payload, indent=2)
+        render_doctor(payload, json_output=json_output)
 
 
 @app.command()
@@ -296,10 +289,11 @@ def click(
     adb_serial: AdbSerialOpt = None,
     cache_dir: CacheDirOpt = None,
     trace_dir: TraceDirOpt = None,
+    json_output: JsonOpt = False,
 ) -> None:
     """Locate and click a UI target described in natural language."""
-    with _cli_guard():
-        client = Iris(
+    with _cli_guard(json_output=json_output):
+        with Iris(
             **_resolve_session_kwargs(
                 molmo_url=molmo_url,
                 grounder_kind=grounder_kind,
@@ -311,9 +305,13 @@ def click(
                 trace_dir=trace_dir,
                 use_grounder=True,
             )
-        )
-        action = client.right_click if right else client.double_click if double else client.click
-        typer.echo(action(target, verify_change=verify_change).model_dump_json())
+        ) as client:
+            action = (
+                client.right_click if right else client.double_click if double else client.click
+            )
+            with live_status(f"Locating & clicking {target!r}...", json_output=json_output):
+                res = action(target, verify_change=verify_change)
+        render_action_result(res, json_output=json_output)
 
 
 @app.command("type")
@@ -497,9 +495,10 @@ def act(
         ),
     ] = None,
     trace_dir: TraceDirOpt = None,
+    json_output: JsonOpt = False,
 ) -> None:
     """Autonomously execute a multi-step GUI goal using Dual-Model or Single-Model mode."""
-    with _cli_guard(exit_code=2):
+    with _cli_guard(exit_code=2, json_output=json_output):
         kwargs = _resolve_session_kwargs(
             molmo_url=molmo_url,
             grounder_kind=grounder_kind,
@@ -517,9 +516,18 @@ def act(
         )
         if experience_dir is not None:
             kwargs["experience"] = experience_dir
-        agent = Agent(**kwargs)
-        result = agent.act(goal, max_steps=max_steps, dry_run=dry_run, expect=expect)
-        typer.echo(result.model_dump_json())
+        with (
+            Agent(**kwargs) as agent,
+            live_status(f"Running goal: {goal!r}...", json_output=json_output),
+        ):
+            result = agent.act(
+                goal,
+                max_steps=max_steps,
+                dry_run=dry_run,
+                expect=expect,
+                on_step=lambda rec: log_live_step(rec, json_output=json_output),
+            )
+        render_task_result(result, json_output=json_output)
         if not result.succeeded:
             raise typer.Exit(code=1)
 
@@ -689,158 +697,3 @@ def mcp_cmd(
             trace_dir=trace_dir,
             dry_run=dry_run,
         )
-
-
-def _resolve_trace_target(
-    target_path: Path | None, trace_root: Path | None
-) -> tuple[Path, Path | None]:
-    """Resolve CLI input to `(server_root, selected_run_dir_or_None)`.
-
-    Supports:
-    - Omitted path: returns configured trace root + latest run (if any).
-    - File (`trace.jsonl` / `report.html`): returns parent's parent + run dir.
-    - Single run directory (contains `trace.jsonl`): returns parent + run dir.
-    - Root trace directory (no direct `trace.jsonl`): returns directory + None (opens Hub `/`).
-    """
-    if target_path is not None:
-        if not target_path.exists():
-            raise IrisError(f"Trace path does not exist: {target_path}")
-        resolved = target_path.resolve()
-        if resolved.is_file():
-            run_dir = resolved.parent
-            return run_dir.parent, run_dir
-        if (resolved / "trace.jsonl").exists():
-            return resolved.parent, resolved
-        return resolved, None
-
-    cfg = _load_config()
-    root = (trace_root or cfg.trace_dir or cfg.trace.output_dir).resolve()
-    if not root.exists():
-        raise IrisError(f"No trace runs found under {root}")
-    candidates = [
-        p for p in root.iterdir() if p.is_dir() and (p / "trace.jsonl").exists()
-    ]
-    if not candidates:
-        return root, None
-    latest = max(candidates, key=lambda p: (p / "trace.jsonl").stat().st_mtime)
-    return root, latest
-
-
-@trace_app.command("list")
-def trace_list(trace_dir: TraceDirOpt = None) -> None:
-    """List recorded trace runs with step count, latency, token usage, and drift KPIs."""
-    with _cli_guard():
-        cfg = _load_config()
-        root = trace_dir or cfg.trace_dir or cfg.trace.output_dir
-        runs = list_trace_runs(root)
-        items = [{"run_dir": r["run_dir"], "summary": r["summary"]} for r in runs]
-        _echo_json(items, indent=2)
-
-
-@trace_app.command("view")
-def trace_view(
-    run_dir: Annotated[
-        Path | None,
-        typer.Argument(
-            help="Trace run dir, root traces folder, trace.jsonl, or report.html (default: latest)."
-        ),
-    ] = None,
-    trace_dir: TraceDirOpt = None,
-    no_open: Annotated[
-        bool,
-        typer.Option(
-            "--no-open",
-            help="Generate report.html and summary.md without starting a server or browser.",
-        ),
-    ] = False,
-    serve: Annotated[
-        bool,
-        typer.Option(
-            "--serve/--no-serve",
-            help="Serve traces over local HTTP with Trace Hub & multi-run switching.",
-        ),
-    ] = True,
-    open_index: Annotated[
-        bool,
-        typer.Option(
-            "--index",
-            help="Open the Trace Hub root page (/) instead of jumping straight to the latest run.",
-        ),
-    ] = False,
-    allow_index: Annotated[
-        bool,
-        typer.Option(
-            "--allow-index/--no-allow-index",
-            help="Allow listing available runs on GET / and GET /api/runs (default: enabled).",
-        ),
-    ] = True,
-    port: Annotated[
-        int,
-        typer.Option(
-            "--port",
-            "-p",
-            help="Preferred local HTTP port for the Trace Viewer (auto-falls back if busy).",
-        ),
-    ] = 9323,
-) -> None:
-    """Build and open the interactive HTML Trace Viewer, Trace Hub, and `summary.md`."""
-    with _cli_guard():
-        server_root, target_run = _resolve_trace_target(run_dir, trace_dir)
-        report_path: Path | None = None
-        summary_path: Path | None = None
-        summary: dict[str, Any] | None = None
-        if target_run is not None:
-            report_path = generate_trace_report(target_run)
-            summary_path = generate_markdown_summary(target_run)
-            summary = summarize_trace(load_trace_events(target_run))
-
-        if no_open:
-            if target_run is not None:
-                _echo_json(
-                    {
-                        "report": str(report_path),
-                        "summary_md": str(summary_path),
-                        "summary": summary,
-                    },
-                    indent=2,
-                )
-            else:
-                runs = list_trace_runs(server_root)
-                _echo_json(
-                    {"trace_root": str(server_root), "run_count": len(runs)},
-                    indent=2,
-                )
-            return
-        if not serve:
-            if report_path is not None:
-                webbrowser.open(report_path.resolve().as_uri())
-                _echo_json(
-                    {
-                        "report": str(report_path),
-                        "summary_md": str(summary_path),
-                        "summary": summary,
-                    },
-                    indent=2,
-                )
-                return
-            raise IrisError(
-                f"No single trace run found under {server_root}; omit --no-serve to open the Hub."
-            )
-        initial_run = None if (open_index or target_run is None) else target_run.name
-        server, viewer_url = serve_traces(
-            server_root,
-            initial_run=initial_run,
-            port=port,
-            open_browser=True,
-            allow_index=allow_index,
-        )
-        typer.echo(f"Serving Iris Trace Viewer at {viewer_url}")
-        if summary_path is not None:
-            typer.echo(f"Summary Markdown: {summary_path}")
-        typer.echo("Press Ctrl+C to stop.")
-        try:
-            server.serve_forever()
-        except KeyboardInterrupt:
-            typer.echo("\nTrace Viewer stopped.")
-        finally:
-            server.server_close()
