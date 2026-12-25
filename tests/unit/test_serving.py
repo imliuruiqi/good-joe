@@ -100,7 +100,7 @@ def test_cli_serve_molmo_help_and_invocation(mocker: MockerFixture) -> None:
     help_res = runner.invoke(cli_app, ["serve-molmo", "--help"])
     assert help_res.exit_code == 0
     assert "--model-path" in help_res.stdout
-    assert "--4bit" in help_res.stdout
+    assert "--profile" in help_res.stdout
 
     mock_run = mocker.patch("iris.cli.app.run_molmo_server")
     run_res = runner.invoke(
@@ -113,12 +113,12 @@ def test_cli_serve_molmo_help_and_invocation(mocker: MockerFixture) -> None:
         host="127.0.0.1",
         port=8123,
         load_in_4bit=False,
-        cpu_offload=True,
+        cpu_offload=False,
         max_crops=6,
         early_stop=True,
         dual_path_int4=False,
         kv_prefix_cache=False,
-        quant_backend=None,
+        quant_backend="none",
         compile_model=False,
     )
 
@@ -127,14 +127,10 @@ def test_cli_serve_molmo_help_and_invocation(mocker: MockerFixture) -> None:
         cli_app,
         [
             "serve-molmo",
-            "--model-path",
+            "-m",
             "E:/models/Molmo-bnb4",
-            "--no-cpu-offload",
-            "--dual-path-int4",
-            "--kv-prefix-cache",
-            "--quant-backend",
-            "torchao-fp8",
-            "--compile",
+            "--profile",
+            "turbo",
         ],
     )
     assert turbo_res.exit_code == 0
@@ -148,9 +144,32 @@ def test_cli_serve_molmo_help_and_invocation(mocker: MockerFixture) -> None:
         early_stop=True,
         dual_path_int4=True,
         kv_prefix_cache=True,
+        quant_backend="bnb4",
+        compile_model=False,
+    )
+
+    mock_run.reset_mock()
+    fp8_res = runner.invoke(
+        cli_app,
+        ["serve-molmo", "-m", "/models/Molmo", "-P", "fp8", "--host", "0.0.0.0"],
+    )
+    assert fp8_res.exit_code == 0
+    mock_run.assert_called_once_with(
+        model_path="/models/Molmo",
+        host="0.0.0.0",
+        port=8000,
+        load_in_4bit=False,
+        cpu_offload=False,
+        max_crops=6,
+        early_stop=True,
+        dual_path_int4=False,
+        kv_prefix_cache=False,
         quant_backend="torchao-fp8",
         compile_model=True,
     )
+
+    bad_res = runner.invoke(cli_app, ["serve-molmo", "--profile", "invalid"])
+    assert bad_res.exit_code != 0
 
 
 def test_cli_quantize_molmo_invocation(mocker: MockerFixture, tmp_path: object) -> None:
@@ -188,6 +207,115 @@ def test_linux_compile_guard_on_non_linux(mocker: MockerFixture) -> None:
     mocker.patch("iris.serving.molmo.sys.platform", "win32")
     with pytest.raises(GroundingError, match="Linux/WSL2"):
         _apply_linux_torch_compile(object(), compile_llm_linears=False)
+
+
+async def test_molmo_server_stats_endpoint_and_timing_headers(mocker: MockerFixture) -> None:
+    backend = _make_fake_backend(mocker, loaded=True)
+    backend.predict.side_effect = [
+        MolmoPredictResponse(
+            generated_text='<points coords="1 1 512 288">btn</points>',
+            points=[[1.0, 0.0, 512.0, 288.0]],
+            image_size=(1024, 576),
+            full_time_seconds=0.45,
+            preprocess_time_seconds=0.02,
+            infer_time_seconds=0.42,
+            postprocess_time_seconds=0.01,
+            kv_cache_hit=False,
+        ),
+        MolmoPredictResponse(
+            generated_text='<points coords="1 1 300 200">btn2</points>',
+            points=[[1.0, 0.0, 300.0, 200.0]],
+            image_size=(1024, 576),
+            full_time_seconds=0.26,
+            preprocess_time_seconds=0.015,
+            infer_time_seconds=0.24,
+            postprocess_time_seconds=0.005,
+            kv_cache_hit=True,
+        ),
+    ]
+    fastapi_app = create_molmo_app(backend=backend)
+    transport = httpx.ASGITransport(app=fastapi_app)
+
+    buf = BytesIO()
+    Image.new("RGB", (64, 64)).save(buf, format="PNG")
+    b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+
+    async with httpx.AsyncClient(transport=transport, base_url="http://molmo.local") as client:
+        r1 = await client.post(
+            "/predict",
+            json={"prompt": "Point to Save", "image_base64": b64},
+            headers={"X-Request-Id": "req-001"},
+        )
+        assert r1.status_code == 200
+        assert r1.headers["X-Request-Id"] == "req-001"
+        assert float(r1.headers["X-Process-Time-Ms"]) >= 0.0
+        assert r1.headers["X-Infer-Time-Ms"] == "420.00"
+        assert r1.headers["X-KV-Cache-Hit"] == "false"
+
+        r2 = await client.post("/predict", json={"prompt": "Point to Cancel", "image_base64": b64})
+        assert r2.status_code == 200
+        assert r2.headers["X-KV-Cache-Hit"] == "true"
+
+        r_bad = await client.post(
+            "/predict", json={"prompt": "bad", "image_base64": "!!!not-base64!!!"}
+        )
+        assert r_bad.status_code == 400
+
+        stats_resp = await client.get("/stats")
+        assert stats_resp.status_code == 200
+        stats = stats_resp.json()
+        assert stats["total_requests"] == 3
+        assert stats["success_requests"] == 2
+        assert stats["error_requests"] == 1
+        assert stats["kv_cache_hits"] == 1
+        assert stats["kv_cache_misses"] == 1
+        assert stats["kv_cache_hit_rate"] == pytest.approx(0.5)
+        assert stats["infer_latency"]["count"] == 2
+        assert stats["infer_latency"]["min_ms"] == pytest.approx(240.0)
+        assert stats["infer_latency"]["max_ms"] == pytest.approx(420.0)
+        assert len(stats["recent_requests"]) == 3
+        assert stats["recent_requests"][0]["status"] == 400
+        assert stats["recent_requests"][2]["request_id"] == "req-001"
+
+        reset_resp = await client.post("/stats/reset")
+        assert reset_resp.status_code == 200
+        assert reset_resp.json()["total_requests"] == 0
+
+
+async def test_molmo_server_max_body_size_and_telemetry_exclude(mocker: MockerFixture) -> None:
+    from iris.serving.molmo import _exclude_telemetry_scope
+
+    assert _exclude_telemetry_scope({"path": "/health"}) is True
+    assert _exclude_telemetry_scope({"path": "/stats"}) is True
+    assert _exclude_telemetry_scope({"path": "/stats/reset"}) is True
+    assert _exclude_telemetry_scope({"path": "/predict"}) is False
+
+    backend = _make_fake_backend(mocker, loaded=True)
+    app_limited = create_molmo_app(backend=backend, max_body_size=128)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app_limited),
+        base_url="http://molmo.local",
+    ) as client:
+        oversized = await client.post(
+            "/predict",
+            json={"prompt": "Point to x", "image_base64": "A" * 512},
+        )
+        assert oversized.status_code == 413
+
+
+def test_uvicorn_log_config_unifies_uvicorn_and_iris_serving() -> None:
+    from iris.serving.molmo import _build_uvicorn_log_config
+
+    cfg = _build_uvicorn_log_config()
+    fmt = cfg["formatters"]["unified"]
+    assert fmt["()"] == "uvicorn.logging.DefaultFormatter"
+    assert "%(asctime)s" in fmt["fmt"]
+    assert "%(levelprefix)s" in fmt["fmt"]
+    loggers = cfg["loggers"]
+    for name in ("uvicorn", "uvicorn.error", "uvicorn.access", "iris.serving"):
+        assert name in loggers
+        assert loggers[name]["handlers"] == ["default"]
+        assert loggers[name]["propagate"] is False
 
 
 def test_transformers_backend_warmup_runs_and_clears_prefix(mocker: MockerFixture) -> None:

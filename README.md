@@ -70,11 +70,12 @@ uv sync --extra molmo-local
 uv run iris quantize-molmo --model-path "E:\models\MolmoPoint-GUI-8B" --out "E:\models\MolmoPoint-GUI-8B-bnb4"
 ```
 
-| Mode | Best For | Peak VRAM | RTX 5080 Latency | Command |
+| Profile (`-P`) | Best For | Peak VRAM | RTX 5080 Latency | Command |
 |---|---|---:|---:|---|
-| **① Low-VRAM Standard** *(default)* | 8–12 GB GPUs, or sharing GPU with other apps | **~7.3 GB** | ~506 ms | `uv run iris serve-molmo -m "E:\models\MolmoPoint-GUI-8B-bnb4" --no-cpu-offload` |
-| **② 16GB+ DualPath Turbo** *(recommended)* | 16 GB+ GPUs on Windows or Linux (zero Triton) | ~11.4 GB | **~435 ms** cold / **~244 ms** warm | Add `--dual-path-int4` (and `--kv-prefix-cache` for same-screen multi-query) |
-| **③ Linux/WSL2 Advanced** | Dedicated Linux GPU host or highest FP8 precision (6.7 px) | ~10.3–11.3 GB | ~433–476 ms | Add `--host 0.0.0.0 --compile` (optional `--quant-backend torchao-fp8`) |
+| **`balanced`** *(default)* | 8–12 GB GPUs, or sharing GPU with other apps | **~7.3 GB** | ~506 ms | `uv run iris serve-molmo -m "E:\models\MolmoPoint-GUI-8B-bnb4"` |
+| **`fast`** | 16 GB+ GPUs, single-click workflows (7.3 px center) | ~11.4 GB | **~435 ms** | `uv run iris serve-molmo -m "E:\models\MolmoPoint-GUI-8B-bnb4" -P fast` |
+| **`turbo`** *(lowest latency)* | 16 GB+ GPUs, incl. same-screen multi-query | ~11.4 GB | **~435 ms** cold / **~244 ms** warm | `uv run iris serve-molmo -m "E:\models\MolmoPoint-GUI-8B-bnb4" -P turbo` |
+| **`fp8`** *(Linux/WSL2 only)* | Dedicated Linux GPU host, highest precision (6.7 px) | ~10.3 GB | ~476 ms | `uv run iris serve-molmo -m "/models/MolmoPoint-GUI-8B" -P fp8 --host 0.0.0.0` |
 
 > **Alternative lightweight grounders**: Set `IRIS_GROUNDER_KIND=openai` (or pass `--grounder-kind openai`) to connect to `llama-server` (GGUF), `vLLM`, or `Ollama` via `OpenAIVisionGrounder` (`holo15`, `holo2`, `ui_venus`, `qwen_vl`). See [docs/GROUNDING_SERVING.md](docs/GROUNDING_SERVING.md).
 

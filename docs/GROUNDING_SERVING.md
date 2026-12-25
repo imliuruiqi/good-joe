@@ -20,18 +20,19 @@ uv run iris quantize-molmo \
 
 ---
 
-## 2. MolmoPoint Serving Modes: Core Differences
+## 2. MolmoPoint Serving Profiles (`--profile` / `-P`)
 
-All three modes run from the same `iris serve-molmo` server ([src/iris/serving/molmo.py](../src/iris/serving/molmo.py)) and include our verified zero-loss baseline optimizations (explicit `torch.bfloat16`, `float32_attention=False`, pre-fused `Molmo2Embedding` + `ExtendedLmHead`, `NoMorePointsStoppingCriteria` early stopping, and `max_crops=6`).
+All profiles run from the same `iris serve-molmo` server ([src/iris/serving/molmo.py](../src/iris/serving/molmo.py)) and include our verified zero-loss baseline optimizations (explicit `torch.bfloat16`, `float32_attention=False`, pre-fused `Molmo2Embedding` + `ExtendedLmHead`, `NoMorePointsStoppingCriteria` early stopping, and `max_crops=6`). Individual low-level flags (`--cpu-offload`, `--max-crops`, `--compile`, etc.) remain available under `Advanced Overrides` if you need to override a single parameter.
 
-| Dimension | ① Low-VRAM Standard (Default) | ② 16GB+ DualPath Turbo | ③ Advanced Linux/WSL2 Hosting |
-|---|---|---|---|
-| **CLI Flags** | `--no-cpu-offload` | `+ --dual-path-int4` (optional `+ --kv-prefix-cache`) | `+ --compile` (optional `+ --quant-backend torchao-fp8`) |
-| **OS Support** | Windows native & Linux | Windows native & Linux (**no Triton required**) | **Linux / WSL2 only** (requires Triton + Python C headers) |
-| **Peak VRAM** | **~7.3 GB** | ~11.4 GB | ~10.3 GB (`torchao-fp8`) / ~11.3 GB (`dual-path-int4`) |
-| **Disk / Load** | **6.6 GB / ~6.2 s** | **6.6 GB / ~6.5 s** | FP8 reads full weights (~22 s) + **~50 s first compile warmup** |
-| **Inference (RTX 5080)** | ~506 ms | **~435 ms cold / ~244 ms same-screen warm** | ~476 ms (`torchao-fp8`) / ~433 ms (`dual-path-int4`) |
-| **Accuracy (17 targets)** | 17/17 (7.3 px mean) | 17/17 (7.3 px cold / 2.5–6 px on small icons warm) | 17/17 (**6.7 px** with `torchao-fp8`) |
+| Dimension | `balanced` *(default)* | `fast` | `turbo` *(lowest latency)* | `fp8` *(Linux/WSL2 only)* |
+|---|---|---|---|---|
+| **CLI Flag** | *(default)* | `-P fast` | `-P turbo` | `-P fp8` |
+| **OS Support** | Windows & Linux | Windows & Linux (**no Triton**) | Windows & Linux (**no Triton**) | **Linux / WSL2 only** (Triton + `torchao`) |
+| **Enabled Extras** | bnb4 + BF16 + fused + early-stop | + `dual_path_int4` | + `dual_path_int4` + `kv_prefix_cache` | `torchao-fp8` + `torch.compile` |
+| **Peak VRAM** | **~7.3 GB** | ~11.4 GB | ~11.4 GB | ~10.3 GB |
+| **Disk / Load** | **6.6 GB / ~6.2 s** | **6.6 GB / ~6.5 s** | **6.6 GB / ~6.5 s** | 33 GB / ~22 s + ~50 s compile warmup |
+| **Inference (RTX 5080)** | ~506 ms | **~435 ms** | **~435 ms cold / ~244 ms warm** | ~476 ms |
+| **Accuracy (17 targets)** | 17/17 (7.3 px) | 17/17 (7.3 px) | 17/17 (2.5–6 px icons warm) | 17/17 (**6.7 px**) |
 
 ### How Each Optimization Works
 
@@ -48,31 +49,30 @@ All three modes run from the same `iris serve-molmo` server ([src/iris/serving/m
 
 ---
 
-## 3. Which Mode Should You Choose?
+## 3. Which Profile Should You Choose?
 
 - **8 GB – 12 GB GPU, or sharing a 16 GB GPU with games / IDEs / other local models**
-  → Use **① Low-VRAM Standard**:
+  → Use **`balanced`** *(default, ~7.3 GB VRAM, ~506 ms)*:
   ```bash
-  uv run iris serve-molmo --model-path "E:\models\MolmoPoint-GUI-8B-bnb4" --no-cpu-offload
+  uv run iris serve-molmo -m "E:\models\MolmoPoint-GUI-8B-bnb4"
   ```
 - **16 GB+ GPU on Windows or Linux (recommended daily driver)**
-  → Use **② DualPath Turbo**:
-  - Single-click workflows (screen changes after every click): use `--dual-path-int4` alone (~435 ms, keeps 7.3 px dead-center accuracy):
+  - Single-click workflows (screen changes after every click) → **`fast`** *(~435 ms, 7.3 px center accuracy)*:
     ```bash
-    uv run iris serve-molmo --model-path "E:\models\MolmoPoint-GUI-8B-bnb4" --no-cpu-offload --dual-path-int4
+    uv run iris serve-molmo -m "E:\models\MolmoPoint-GUI-8B-bnb4" -P fast
     ```
-  - Multi-element inspection / retries on the same screenshot: also add `--kv-prefix-cache` (~244 ms warm):
+  - Multi-element inspection / retries on the same screenshot (lowest latency) → **`turbo`** *(~435 ms cold / ~244 ms warm)*:
     ```bash
-    uv run iris serve-molmo --model-path "E:\models\MolmoPoint-GUI-8B-bnb4" --no-cpu-offload --dual-path-int4 --kv-prefix-cache
+    uv run iris serve-molmo -m "E:\models\MolmoPoint-GUI-8B-bnb4" -P turbo
     ```
 - **Dedicated Linux/WSL2 GPU server or maximum FP8 precision**
-  → Use **③ Advanced Linux Hosting** (Windows Iris clients connect via `IRIS_MOLMO_URL=http://<linux-ip>:8000`):
+  → Use **`fp8`** (or `-P turbo --compile`) and bind `--host 0.0.0.0` (Windows Iris clients connect via `IRIS_MOLMO_URL=http://<linux-ip>:8000`):
   ```bash
-  # DualPath + Triton compile (fast 6.6s load, ~433ms cold / ~268ms warm)
-  uv run iris serve-molmo --model-path "/models/MolmoPoint-GUI-8B-bnb4" --host 0.0.0.0 --no-cpu-offload --dual-path-int4 --kv-prefix-cache --compile
+  # Lowest latency on Linux/WSL2 (6.6 GB checkpoint, ~433ms cold / ~244ms warm)
+  uv run iris serve-molmo -m "/models/MolmoPoint-GUI-8B-bnb4" -P turbo --compile --host 0.0.0.0
 
-  # Native FP8 + Triton compile (highest precision 6.7px, ~476ms, requires `torchao`)
-  uv run iris serve-molmo --model-path "/models/MolmoPoint-GUI-8B" --host 0.0.0.0 --no-cpu-offload --quant-backend torchao-fp8 --compile
+  # Highest precision native FP8 + Triton compile (6.7px, ~476ms, requires `torchao`)
+  uv run iris serve-molmo -m "/models/MolmoPoint-GUI-8B" -P fp8 --host 0.0.0.0
   ```
 
 ---

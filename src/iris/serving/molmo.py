@@ -6,24 +6,37 @@ import asyncio
 import base64
 import binascii
 import contextlib
+import contextvars
 import gc
 import hashlib
 import importlib
+import inspect
 import logging
+import math
 import shutil
 import sys
 import time
-from collections.abc import AsyncIterator
+import uuid
+import warnings
+from collections import deque
+from collections.abc import AsyncIterator, Mapping, Sequence
+from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
 from PIL import Image, UnidentifiedImageError
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from iris.core.errors import GroundingError
 
 logger = logging.getLogger(__name__)
+_REQUEST_ID_CTX: contextvars.ContextVar[str] = contextvars.ContextVar(
+    "molmo_request_id", default=""
+)
+_EXTRA_HEADERS_CTX: contextvars.ContextVar[dict[str, str] | None] = contextvars.ContextVar(
+    "molmo_extra_headers", default=None
+)
 
 _REQUIRED_LOCAL_PACKAGES: tuple[str, ...] = (
     "torch",
@@ -66,6 +79,7 @@ class MolmoPredictResponse(BaseModel):
     preprocess_time_seconds: float
     infer_time_seconds: float
     postprocess_time_seconds: float
+    kv_cache_hit: bool = False
 
 
 class MolmoHealthResponse(BaseModel):
@@ -75,6 +89,64 @@ class MolmoHealthResponse(BaseModel):
     model_loaded: bool
     model_path: str
     device: str
+    uptime_seconds: float = 0.0
+    in_flight: int = 0
+    vram_allocated_gb: float | None = None
+
+
+class LatencySummary(BaseModel):
+    """Percentile and range summary (milliseconds) over a rolling request window."""
+
+    count: int = 0
+    avg_ms: float = 0.0
+    p50_ms: float = 0.0
+    p95_ms: float = 0.0
+    p99_ms: float = 0.0
+    min_ms: float = 0.0
+    max_ms: float = 0.0
+
+
+class MolmoRequestRecord(BaseModel):
+    """Summary of a single completed `/predict` request for diagnostics."""
+
+    request_id: str
+    timestamp: str
+    status: int
+    prompt: str
+    image_size: tuple[int, int] | None = None
+    num_points: int = 0
+    kv_cache_hit: bool = False
+    queue_wait_ms: float = 0.0
+    prep_ms: float = 0.0
+    infer_ms: float = 0.0
+    post_ms: float = 0.0
+    full_ms: float = 0.0
+    error: str | None = None
+
+
+class MolmoStatsResponse(BaseModel):
+    """Real-time latency, throughput, cache, and GPU VRAM telemetry for `GET /stats`."""
+
+    uptime_seconds: float
+    model_loaded: bool
+    model_path: str
+    device: str
+    total_requests: int
+    success_requests: int
+    error_requests: int
+    in_flight: int
+    kv_cache_hits: int
+    kv_cache_misses: int
+    kv_cache_hit_rate: float
+    window_size: int
+    infer_latency: LatencySummary
+    full_latency: LatencySummary
+    queue_wait_latency: LatencySummary
+    gpu_name: str | None = None
+    vram_allocated_gb: float | None = None
+    vram_reserved_gb: float | None = None
+    vram_peak_gb: float | None = None
+    recent_requests: list[MolmoRequestRecord] = Field(default_factory=list)
 
 
 class PointingBackend(Protocol):
@@ -226,6 +298,92 @@ def _build_no_more_points_stopping_criteria(model: Any, inputs: dict[str, Any]) 
 
 
 QuantBackend = Literal["bnb4", "torchao-fp8", "none"]
+MolmoProfile = Literal["balanced", "fast", "turbo", "fp8"]
+
+
+class MolmoProfileSettings(BaseModel):
+    """Resolved backend settings for a named `serve-molmo` performance profile."""
+
+    model_config = ConfigDict(frozen=True)
+
+    quant_backend: QuantBackend
+    cpu_offload: bool
+    max_crops: int
+    early_stop: bool
+    dual_path_int4: bool
+    kv_prefix_cache: bool
+    compile_model: bool
+
+
+MOLMO_PROFILES: dict[MolmoProfile, MolmoProfileSettings] = {
+    "balanced": MolmoProfileSettings(
+        quant_backend="bnb4",
+        cpu_offload=False,
+        max_crops=6,
+        early_stop=True,
+        dual_path_int4=False,
+        kv_prefix_cache=False,
+        compile_model=False,
+    ),
+    "fast": MolmoProfileSettings(
+        quant_backend="bnb4",
+        cpu_offload=False,
+        max_crops=6,
+        early_stop=True,
+        dual_path_int4=True,
+        kv_prefix_cache=False,
+        compile_model=False,
+    ),
+    "turbo": MolmoProfileSettings(
+        quant_backend="bnb4",
+        cpu_offload=False,
+        max_crops=6,
+        early_stop=True,
+        dual_path_int4=True,
+        kv_prefix_cache=True,
+        compile_model=False,
+    ),
+    "fp8": MolmoProfileSettings(
+        quant_backend="torchao-fp8",
+        cpu_offload=False,
+        max_crops=6,
+        early_stop=True,
+        dual_path_int4=False,
+        kv_prefix_cache=False,
+        compile_model=True,
+    ),
+}
+
+
+def resolve_molmo_profile(
+    profile: MolmoProfile = "balanced",
+    *,
+    load_in_4bit: bool | None = None,
+    cpu_offload: bool | None = None,
+    max_crops: int | None = None,
+    early_stop: bool | None = None,
+    dual_path_int4: bool | None = None,
+    kv_prefix_cache: bool | None = None,
+    quant_backend: QuantBackend | None = None,
+    compile_model: bool | None = None,
+) -> MolmoProfileSettings:
+    """Resolve a named profile with optional explicit per-parameter overrides."""
+    base = MOLMO_PROFILES[profile]
+    resolved_qb: QuantBackend = base.quant_backend
+    if quant_backend is not None:
+        resolved_qb = quant_backend
+    elif load_in_4bit is not None:
+        resolved_qb = "bnb4" if load_in_4bit else "none"
+
+    return MolmoProfileSettings(
+        quant_backend=resolved_qb,
+        cpu_offload=base.cpu_offload if cpu_offload is None else cpu_offload,
+        max_crops=base.max_crops if max_crops is None else max_crops,
+        early_stop=base.early_stop if early_stop is None else early_stop,
+        dual_path_int4=base.dual_path_int4 if dual_path_int4 is None else dual_path_int4,
+        kv_prefix_cache=base.kv_prefix_cache if kv_prefix_cache is None else kv_prefix_cache,
+        compile_model=base.compile_model if compile_model is None else compile_model,
+    )
 
 
 def _upgrade_bnb4_to_dualpath_int4(model: Any) -> int:
@@ -487,34 +645,37 @@ class TransformersMolmoBackend:
             ):
                 config.adapter_config.float32_attention = False
 
-        self._processor = AutoProcessor.from_pretrained(
-            self._model_path,
-            trust_remote_code=True,
-            padding_side="left",
-        )
-        if hasattr(self._processor, "image_processor") and hasattr(
-            self._processor.image_processor, "max_crops"
-        ):
-            self._processor.image_processor.max_crops = self._max_crops
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", category=SyntaxWarning)
+            self._processor = AutoProcessor.from_pretrained(
+                self._model_path,
+                trust_remote_code=True,
+                padding_side="left",
+                use_fast=False,
+            )
+            if hasattr(self._processor, "image_processor") and hasattr(
+                self._processor.image_processor, "max_crops"
+            ):
+                self._processor.image_processor.max_crops = self._max_crops
 
-        # Note: MolmoPoint's config.json declares `"dtype": "float32"`. Passing explicit
-        # `torch.bfloat16` on CUDA prevents unquantized modules (embeddings, ViT, lm_head)
-        # from loading in FP32, cutting peak VRAM by ~4.8 GB and speeding up inference ~33%
-        # with zero measured accuracy loss.
-        load_kwargs: dict[str, Any] = {
-            "config": config,
-            "trust_remote_code": True,
-            "device_map": device_map,
-            "dtype": torch.bfloat16 if use_cuda else "auto",
-            "low_cpu_mem_usage": True,
-        }
-        if quant_cfg is not None:
-            load_kwargs["quantization_config"] = quant_cfg
+            # Note: MolmoPoint's config.json declares `"dtype": "float32"`. Passing explicit
+            # `torch.bfloat16` on CUDA prevents unquantized modules (embeddings, ViT, lm_head)
+            # from loading in FP32, cutting peak VRAM by ~4.8 GB and speeding up inference ~33%
+            # with zero measured accuracy loss.
+            load_kwargs: dict[str, Any] = {
+                "config": config,
+                "trust_remote_code": True,
+                "device_map": device_map,
+                "dtype": torch.bfloat16 if use_cuda else "auto",
+                "low_cpu_mem_usage": True,
+            }
+            if quant_cfg is not None:
+                load_kwargs["quantization_config"] = quant_cfg
 
-        self._model = AutoModelForImageTextToText.from_pretrained(
-            self._model_path,
-            **load_kwargs,
-        )
+            self._model = AutoModelForImageTextToText.from_pretrained(
+                self._model_path,
+                **load_kwargs,
+            )
         _fuse_molmo_embeddings_and_lm_head(self._model)
         if self._dual_path_int4 and use_cuda and self._quant_backend == "bnb4":
             _upgrade_bnb4_to_dualpath_int4(self._model)
@@ -634,6 +795,7 @@ class TransformersMolmoBackend:
             if stopping is not None:
                 gen_kwargs["stopping_criteria"] = stopping
 
+            kv_cache_hit = False
             with torch.inference_mode(), autocast_ctx:
                 if self._kv_prefix_cache and hasattr(self._model.config, "image_end_token_id"):
                     img_end = (
@@ -662,6 +824,8 @@ class TransformersMolmoBackend:
                                 "kv": pref_out.past_key_values,
                                 "image_data": pref_out.image_data,
                             }
+                        else:
+                            kv_cache_hit = True
                         kv_cache = self._cached_prefix["kv"]
                         full_len = int(inputs["input_ids"].shape[1])
                         if full_len - prefix_len > 1:
@@ -715,6 +879,7 @@ class TransformersMolmoBackend:
                 preprocess_time_seconds=prep_time,
                 infer_time_seconds=infer_time,
                 postprocess_time_seconds=post_time,
+                kv_cache_hit=kv_cache_hit,
             )
         except torch.cuda.OutOfMemoryError:
             gc.collect()
@@ -795,6 +960,214 @@ def export_quantized_molmo(
     return out_path
 
 
+def _percentile(sorted_vals: Sequence[float], pct: float) -> float:
+    if not sorted_vals:
+        return 0.0
+    idx = (len(sorted_vals) - 1) * (pct / 100.0)
+    lo = math.floor(idx)
+    hi = math.ceil(idx)
+    if lo == hi:
+        return sorted_vals[lo]
+    frac = idx - lo
+    return sorted_vals[lo] * (1.0 - frac) + sorted_vals[hi] * frac
+
+
+def _summarize_latencies(samples: Sequence[float]) -> LatencySummary:
+    if not samples:
+        return LatencySummary()
+    ordered = sorted(samples)
+    return LatencySummary(
+        count=len(ordered),
+        avg_ms=round(sum(ordered) / len(ordered), 2),
+        p50_ms=round(_percentile(ordered, 50.0), 2),
+        p95_ms=round(_percentile(ordered, 95.0), 2),
+        p99_ms=round(_percentile(ordered, 99.0), 2),
+        min_ms=round(ordered[0], 2),
+        max_ms=round(ordered[-1], 2),
+    )
+
+
+def _read_gpu_vram_stats() -> tuple[str | None, float | None, float | None, float | None]:
+    """Return `(gpu_name, allocated_gb, reserved_gb, peak_gb)` when CUDA is available."""
+    try:
+        import torch
+
+        if not torch.cuda.is_available():
+            return None, None, None, None
+        gb = 1024.0**3
+        name = str(torch.cuda.get_device_name(0))
+        alloc = round(torch.cuda.memory_allocated() / gb, 2)
+        resv = round(torch.cuda.memory_reserved() / gb, 2)
+        peak = round(torch.cuda.max_memory_allocated() / gb, 2)
+        return name, alloc, resv, peak
+    except Exception:
+        return None, None, None, None
+
+
+class _ServerMetrics:
+    """In-memory rolling latency, cache-hit, and recent-request tracker."""
+
+    def __init__(self, *, window_size: int = 500, recent_limit: int = 20) -> None:
+        self._window_size = window_size
+        self._started_at = time.monotonic()
+        self.total_requests = 0
+        self.success_requests = 0
+        self.error_requests = 0
+        self.in_flight = 0
+        self.kv_cache_hits = 0
+        self.kv_cache_misses = 0
+        self._infer_ms: deque[float] = deque(maxlen=window_size)
+        self._full_ms: deque[float] = deque(maxlen=window_size)
+        self._queue_wait_ms: deque[float] = deque(maxlen=window_size)
+        self._recent: deque[MolmoRequestRecord] = deque(maxlen=recent_limit)
+
+    @property
+    def uptime_seconds(self) -> float:
+        return round(time.monotonic() - self._started_at, 2)
+
+    def reset(self) -> None:
+        self.total_requests = 0
+        self.success_requests = 0
+        self.error_requests = 0
+        self.kv_cache_hits = 0
+        self.kv_cache_misses = 0
+        self._infer_ms.clear()
+        self._full_ms.clear()
+        self._queue_wait_ms.clear()
+        self._recent.clear()
+
+    def record_success(
+        self,
+        *,
+        request_id: str,
+        prompt: str,
+        resp: MolmoPredictResponse,
+        queue_wait_ms: float,
+    ) -> None:
+        infer_ms = round(resp.infer_time_seconds * 1000.0, 2)
+        prep_ms = round(resp.preprocess_time_seconds * 1000.0, 2)
+        post_ms = round(resp.postprocess_time_seconds * 1000.0, 2)
+        full_ms = round(resp.full_time_seconds * 1000.0, 2)
+        q_ms = round(queue_wait_ms, 2)
+
+        self.total_requests += 1
+        self.success_requests += 1
+        if resp.kv_cache_hit:
+            self.kv_cache_hits += 1
+        else:
+            self.kv_cache_misses += 1
+        self._infer_ms.append(infer_ms)
+        self._full_ms.append(full_ms)
+        self._queue_wait_ms.append(q_ms)
+        self._recent.appendleft(
+            MolmoRequestRecord(
+                request_id=request_id,
+                timestamp=datetime.now(UTC).isoformat(timespec="milliseconds"),
+                status=200,
+                prompt=prompt[:80],
+                image_size=resp.image_size,
+                num_points=len(resp.points),
+                kv_cache_hit=resp.kv_cache_hit,
+                queue_wait_ms=q_ms,
+                prep_ms=prep_ms,
+                infer_ms=infer_ms,
+                post_ms=post_ms,
+                full_ms=full_ms,
+            )
+        )
+
+    def record_error(
+        self,
+        *,
+        request_id: str,
+        status: int,
+        prompt: str,
+        error: str,
+        queue_wait_ms: float = 0.0,
+    ) -> None:
+        self.total_requests += 1
+        self.error_requests += 1
+        self._recent.appendleft(
+            MolmoRequestRecord(
+                request_id=request_id,
+                timestamp=datetime.now(UTC).isoformat(timespec="milliseconds"),
+                status=status,
+                prompt=prompt[:80],
+                queue_wait_ms=round(queue_wait_ms, 2),
+                error=error[:200],
+            )
+        )
+
+    def snapshot(self, backend: PointingBackend) -> MolmoStatsResponse:
+        gpu_name, alloc_gb, resv_gb, peak_gb = _read_gpu_vram_stats()
+        kv_total = self.kv_cache_hits + self.kv_cache_misses
+        hit_rate = round(self.kv_cache_hits / kv_total, 4) if kv_total > 0 else 0.0
+        return MolmoStatsResponse(
+            uptime_seconds=self.uptime_seconds,
+            model_loaded=backend.is_loaded,
+            model_path=backend.model_path,
+            device=backend.device,
+            total_requests=self.total_requests,
+            success_requests=self.success_requests,
+            error_requests=self.error_requests,
+            in_flight=self.in_flight,
+            kv_cache_hits=self.kv_cache_hits,
+            kv_cache_misses=self.kv_cache_misses,
+            kv_cache_hit_rate=hit_rate,
+            window_size=self._window_size,
+            infer_latency=_summarize_latencies(self._infer_ms),
+            full_latency=_summarize_latencies(self._full_ms),
+            queue_wait_latency=_summarize_latencies(self._queue_wait_ms),
+            gpu_name=gpu_name,
+            vram_allocated_gb=alloc_gb,
+            vram_reserved_gb=resv_gb,
+            vram_peak_gb=peak_gb,
+            recent_requests=list(self._recent),
+        )
+
+
+_UNIFIED_LOG_FORMAT = "%(asctime)s %(levelprefix)s %(message)s"
+_UNIFIED_LOG_DATEFMT = "%H:%M:%S"
+
+
+def _build_uvicorn_log_config(level: str = "INFO") -> dict[str, Any]:
+    """Build a unified colorized + timestamped logging dictConfig for Uvicorn and `iris.serving`."""
+    return {
+        "version": 1,
+        "disable_existing_loggers": False,
+        "formatters": {
+            "unified": {
+                "()": "uvicorn.logging.DefaultFormatter",
+                "fmt": _UNIFIED_LOG_FORMAT,
+                "datefmt": _UNIFIED_LOG_DATEFMT,
+                "use_colors": None,
+            },
+        },
+        "handlers": {
+            "default": {
+                "class": "logging.StreamHandler",
+                "formatter": "unified",
+                "stream": "ext://sys.stderr",
+            },
+        },
+        "loggers": {
+            "uvicorn": {"handlers": ["default"], "level": level, "propagate": False},
+            "uvicorn.error": {"handlers": ["default"], "level": level, "propagate": False},
+            "uvicorn.access": {"handlers": ["default"], "level": level, "propagate": False},
+            "iris.serving": {"handlers": ["default"], "level": level, "propagate": False},
+        },
+    }
+
+
+_DEFAULT_MAX_BODY_SIZE_BYTES: int = 32 * 1024 * 1024  # 32 MiB
+_TELEMETRY_EXCLUDED_PATHS: frozenset[str] = frozenset({"/health", "/stats", "/stats/reset"})
+
+
+def _exclude_telemetry_scope(scope: Mapping[str, Any]) -> bool:
+    """Exclude high-frequency health/stats probes from native FastAPI OpenTelemetry."""
+    return str(scope.get("path", "")) in _TELEMETRY_EXCLUDED_PATHS
+
+
 def create_molmo_app(
     *,
     model_path: str | Path = "allenai/MolmoPoint-GUI-8B",
@@ -807,9 +1180,10 @@ def create_molmo_app(
     quant_backend: QuantBackend | None = None,
     compile_model: bool = False,
     warmup: bool = True,
+    max_body_size: int | None = _DEFAULT_MAX_BODY_SIZE_BYTES,
     backend: PointingBackend | None = None,
 ) -> Any:
-    """Build the FastAPI app serving `GET /health` and `POST /predict`."""
+    """Build the FastAPI app serving `/health`, `/predict`, `/stats`, and `/stats/reset`."""
     try:
         from fastapi import FastAPI, HTTPException
     except ImportError as exc:
@@ -831,47 +1205,188 @@ def create_molmo_app(
         warmup=warmup,
     )
     gpu_lock = asyncio.Lock()
+    metrics = _ServerMetrics()
 
     @contextlib.asynccontextmanager
     async def lifespan(_app: Any) -> AsyncIterator[None]:
         if not resolved_backend.is_loaded:
+            t_load = time.perf_counter()
+            logger.info(
+                "Loading MolmoPoint model=%s (quant=%s dual_path=%s kv_cache=%s "
+                "compile=%s crops=%d)",
+                resolved_backend.model_path,
+                quant_backend or ("bnb4" if load_in_4bit else "none"),
+                dual_path_int4,
+                kv_prefix_cache,
+                compile_model,
+                max_crops,
+            )
             await asyncio.to_thread(resolved_backend.load)
+            gpu_name, alloc_gb, _, peak_gb = _read_gpu_vram_stats()
+            vram_info = (
+                f" | gpu={gpu_name} vram={alloc_gb:.2f}GB (peak={peak_gb:.2f}GB)"
+                if alloc_gb is not None and peak_gb is not None
+                else ""
+            )
+            logger.info(
+                "MolmoPoint ready in %.2fs | device=%s%s",
+                time.perf_counter() - t_load,
+                resolved_backend.device,
+                vram_info,
+            )
         try:
             yield
         finally:
+            logger.info(
+                "Shutting down MolmoPoint server (handled %d requests, %d errors)",
+                metrics.total_requests,
+                metrics.error_requests,
+            )
             await asyncio.to_thread(resolved_backend.unload)
 
-    fastapi_app = FastAPI(title="Iris MolmoPoint-GUI-8B Server", lifespan=lifespan)
+    fastapi_kwargs: dict[str, Any] = {
+        "title": "Iris MolmoPoint-GUI-8B Server",
+        "description": (
+            "Local-first visual grounding server with latency telemetry and KV-prefix caching."
+        ),
+        "lifespan": lifespan,
+    }
+    fastapi_params = inspect.signature(FastAPI.__init__).parameters
+    if "max_body_size" in fastapi_params and max_body_size is not None:
+        fastapi_kwargs["max_body_size"] = max_body_size
+    if "telemetry" in fastapi_params:
+        fastapi_kwargs["telemetry"] = {"exclude": _exclude_telemetry_scope}
+
+    fastapi_app = FastAPI(**fastapi_kwargs)
+
+    @fastapi_app.middleware("http")
+    async def _timing_and_request_id_middleware(request: Any, call_next: Any) -> Any:
+        req_id = request.headers.get("X-Request-Id") or uuid.uuid4().hex[:8]
+        extra_headers: dict[str, str] = {}
+        tok_id = _REQUEST_ID_CTX.set(req_id)
+        tok_hdr = _EXTRA_HEADERS_CTX.set(extra_headers)
+        t0 = time.perf_counter()
+        try:
+            response = await call_next(request)
+        finally:
+            _REQUEST_ID_CTX.reset(tok_id)
+            _EXTRA_HEADERS_CTX.reset(tok_hdr)
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        response.headers["X-Request-Id"] = req_id
+        response.headers["X-Process-Time-Ms"] = f"{elapsed_ms:.2f}"
+        for k, v in extra_headers.items():
+            response.headers[k] = v
+        return response
 
     @fastapi_app.get("/health", response_model=MolmoHealthResponse)
     async def health() -> MolmoHealthResponse:
+        _, alloc_gb, _, _ = _read_gpu_vram_stats()
         return MolmoHealthResponse(
             status="ok" if resolved_backend.is_loaded else "loading",
             model_loaded=resolved_backend.is_loaded,
             model_path=resolved_backend.model_path,
             device=resolved_backend.device,
+            uptime_seconds=metrics.uptime_seconds,
+            in_flight=metrics.in_flight,
+            vram_allocated_gb=alloc_gb,
         )
+
+    @fastapi_app.get("/stats", response_model=MolmoStatsResponse)
+    async def stats() -> MolmoStatsResponse:
+        return metrics.snapshot(resolved_backend)
+
+    @fastapi_app.post("/stats/reset", response_model=MolmoStatsResponse)
+    async def reset_stats() -> MolmoStatsResponse:
+        metrics.reset()
+        logger.info("Server latency stats reset.")
+        return metrics.snapshot(resolved_backend)
 
     @fastapi_app.post("/predict", response_model=MolmoPredictResponse)
     async def predict(req: MolmoPredictRequest) -> MolmoPredictResponse:
+        req_id = _REQUEST_ID_CTX.get() or uuid.uuid4().hex[:8]
         if not resolved_backend.is_loaded:
+            metrics.record_error(
+                request_id=req_id,
+                status=503,
+                prompt=req.prompt,
+                error="MolmoPoint model is not loaded yet.",
+            )
+            logger.warning("[req=%s] 503 model not loaded | prompt=%r", req_id, req.prompt[:60])
             raise HTTPException(status_code=503, detail="MolmoPoint model is not loaded yet.")
+
         try:
-            image = _decode_base64_image(req.image_base64)
+            image = await asyncio.to_thread(_decode_base64_image, req.image_base64)
         except ValueError as exc:
+            metrics.record_error(
+                request_id=req_id,
+                status=400,
+                prompt=req.prompt,
+                error=str(exc),
+            )
+            logger.warning("[req=%s] 400 invalid image | err=%s", req_id, exc)
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-        async with gpu_lock:
-            try:
-                return await asyncio.to_thread(
-                    resolved_backend.predict,
-                    image,
-                    req.prompt,
-                    max_new_tokens=req.max_new_tokens,
-                    max_image_size=req.max_image_size,
-                )
-            except Exception as exc:
-                raise HTTPException(status_code=500, detail=str(exc)) from exc
+        metrics.in_flight += 1
+        t_queue = time.perf_counter()
+        try:
+            async with gpu_lock:
+                queue_wait_ms = (time.perf_counter() - t_queue) * 1000.0
+                try:
+                    result = await asyncio.to_thread(
+                        resolved_backend.predict,
+                        image,
+                        req.prompt,
+                        max_new_tokens=req.max_new_tokens,
+                        max_image_size=req.max_image_size,
+                    )
+                except Exception as exc:
+                    metrics.record_error(
+                        request_id=req_id,
+                        status=500,
+                        prompt=req.prompt,
+                        error=str(exc),
+                        queue_wait_ms=queue_wait_ms,
+                    )
+                    logger.exception(
+                        "[req=%s] 500 inference error | prompt=%r", req_id, req.prompt[:60]
+                    )
+                    raise HTTPException(status_code=500, detail=str(exc)) from exc
+        finally:
+            metrics.in_flight -= 1
+
+        metrics.record_success(
+            request_id=req_id,
+            prompt=req.prompt,
+            resp=result,
+            queue_wait_ms=queue_wait_ms,
+        )
+        extra = _EXTRA_HEADERS_CTX.get()
+        if extra is not None:
+            extra["X-Infer-Time-Ms"] = f"{result.infer_time_seconds * 1000.0:.2f}"
+            extra["X-Queue-Wait-Ms"] = f"{queue_wait_ms:.2f}"
+            extra["X-KV-Cache-Hit"] = "true" if result.kv_cache_hit else "false"
+
+        pts_preview = (
+            ", ".join(f"({p[2]:.1f},{p[3]:.1f})" for p in result.points[:3] if len(p) >= 4)
+            or "none"
+        )
+        logger.info(
+            "[req=%s] 200 | prompt=%r | img=%dx%d | kv=%s | pts=%d [%s] | "
+            "queue=%.1fms prep=%.1fms infer=%.1fms post=%.1fms total=%.1fms",
+            req_id,
+            req.prompt[:50],
+            result.image_size[0],
+            result.image_size[1],
+            "HIT" if result.kv_cache_hit else "MISS",
+            len(result.points),
+            pts_preview,
+            queue_wait_ms,
+            result.preprocess_time_seconds * 1000.0,
+            result.infer_time_seconds * 1000.0,
+            result.postprocess_time_seconds * 1000.0,
+            result.full_time_seconds * 1000.0,
+        )
+        return result
 
     return fastapi_app
 
@@ -890,6 +1405,7 @@ def run_molmo_server(
     quant_backend: QuantBackend | None = None,
     compile_model: bool = False,
     warmup: bool = True,
+    access_log: bool = False,
 ) -> None:
     """Start the uvicorn HTTP server hosting MolmoPoint-GUI-8B natively."""
     resolved_quant: QuantBackend = (
@@ -910,4 +1426,11 @@ def run_molmo_server(
         compile_model=compile_model,
         warmup=warmup,
     )
-    uvicorn.run(fastapi_app, host=host, port=port, reload=False)
+    uvicorn.run(
+        fastapi_app,
+        host=host,
+        port=port,
+        reload=False,
+        access_log=access_log,
+        log_config=_build_uvicorn_log_config(),
+    )

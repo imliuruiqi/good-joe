@@ -32,7 +32,14 @@ from iris.drivers import create_driver, list_adb_devices
 from iris.engine.sync import Agent, Iris, run_sync
 from iris.grounders import create_grounder
 from iris.mcp_server import McpTransport, build_dynamic_extract_schema, run_mcp_server
-from iris.serving.molmo import QuantBackend, export_quantized_molmo, run_molmo_server
+from iris.serving.molmo import (
+    MOLMO_PROFILES,
+    MolmoProfile,
+    QuantBackend,
+    export_quantized_molmo,
+    resolve_molmo_profile,
+    run_molmo_server,
+)
 from iris.trace import LocalArtifactTracer, make_run_name
 
 app = typer.Typer(
@@ -690,66 +697,93 @@ def serve_molmo(
             help="Local directory or HF repo ID (default: IRIS_MOLMO_MODEL_PATH).",
         ),
     ] = None,
+    profile: Annotated[
+        str,
+        typer.Option(
+            "--profile",
+            "-P",
+            help=(
+                "Preset profile: 'balanced' (~7.3GB VRAM, ~506ms), "
+                "'fast' (16GB+ GPU, ~435ms), "
+                "'turbo' (16GB+ GPU, ~435ms cold / ~244ms warm), "
+                "or 'fp8' (Linux/WSL2, 6.7px precision)."
+            ),
+        ),
+    ] = "balanced",
     host: Annotated[str, typer.Option("--host", help="Bind host address.")] = "127.0.0.1",
     port: Annotated[int, typer.Option("--port", "-p", help="Bind TCP port.")] = 8000,
     load_in_4bit: Annotated[
-        bool,
-        typer.Option("--4bit/--no-4bit", help="Load weights in 4-bit NF4 via bitsandbytes."),
-    ] = True,
+        bool | None,
+        typer.Option(
+            "--4bit/--no-4bit",
+            help="Override profile quantization (4-bit NF4 vs full precision).",
+            rich_help_panel="Advanced Overrides",
+        ),
+    ] = None,
     cpu_offload: Annotated[
-        bool,
+        bool | None,
         typer.Option(
             "--cpu-offload/--no-cpu-offload",
-            help="Allow FP32 CPU offload when VRAM is tight (pass --no-cpu-offload on 12GB+ GPUs).",
+            help="Override FP32 CPU offload when VRAM is tight (<8GB GPU).",
+            rich_help_panel="Advanced Overrides",
         ),
-    ] = True,
+    ] = None,
     max_crops: Annotated[
-        int,
+        int | None,
         typer.Option(
             "--max-crops",
-            help="Maximum 378x378 ViT image crops (default: 6; keeps 100% dense IDE accuracy).",
+            help="Override max 378x378 ViT image crops (default: 6).",
+            rich_help_panel="Advanced Overrides",
         ),
-    ] = 6,
+    ] = None,
     early_stop: Annotated[
-        bool,
+        bool | None,
         typer.Option(
             "--early-stop/--no-early-stop",
-            help="Stop generation right after `no_more_points` token (cuts ~65% decode latency).",
+            help="Override early stopping at `no_more_points` token.",
+            rich_help_panel="Advanced Overrides",
         ),
-    ] = True,
+    ] = None,
     dual_path_int4: Annotated[
-        bool,
+        bool | None,
         typer.Option(
             "--dual-path-int4/--no-dual-path-int4",
-            help="Use CUDA TinyGEMM INT4 for decode + bnb4 for prefill (~435ms, ~11GB VRAM).",
+            help="Override DualPath CUDA TinyGEMM INT4 decode.",
+            rich_help_panel="Advanced Overrides",
         ),
-    ] = False,
+    ] = None,
     kv_prefix_cache: Annotated[
-        bool,
+        bool | None,
         typer.Option(
             "--kv-prefix-cache/--no-kv-prefix-cache",
-            help="Cache image KV-prefix in O(1) across repeated queries on the same screen.",
+            help="Override O(1) same-screenshot KV-prefix cache.",
+            rich_help_panel="Advanced Overrides",
         ),
-    ] = False,
+    ] = None,
     quant_backend: Annotated[
         str | None,
         typer.Option(
             "--quant-backend",
-            help="Quantization backend: 'bnb4' (default), 'torchao-fp8' (Linux adv), or 'none'.",
+            help="Override backend: 'bnb4', 'torchao-fp8' (Linux), or 'none'.",
+            rich_help_panel="Advanced Overrides",
         ),
     ] = None,
     compile_model: Annotated[
-        bool,
+        bool | None,
         typer.Option(
             "--compile/--no-compile",
-            help="Enable PyTorch Inductor/Triton compilation (advanced Linux/WSL2 hosting only).",
+            help="Override PyTorch Inductor/Triton compile (Linux/WSL2 only).",
+            rich_help_panel="Advanced Overrides",
         ),
-    ] = False,
+    ] = None,
 ) -> None:
     """Start the native local MolmoPoint-GUI-8B HTTP grounding server (Windows & Linux)."""
     with _cli_guard():
-        cfg = _load_config()
-        resolved_model = model_path or cfg.molmo_model_path
+        if profile not in MOLMO_PROFILES:
+            valid = ", ".join(MOLMO_PROFILES)
+            raise typer.BadParameter(f"Must be one of: {valid}", param_hint="--profile")
+        resolved_profile: MolmoProfile = profile
+
         resolved_qb: QuantBackend | None = None
         if quant_backend is not None:
             if quant_backend not in ("bnb4", "torchao-fp8", "none"):
@@ -757,10 +791,9 @@ def serve_molmo(
                     "Must be one of: bnb4, torchao-fp8, none", param_hint="--quant-backend"
                 )
             resolved_qb = quant_backend  # type: ignore[assignment]
-        run_molmo_server(
-            model_path=resolved_model,
-            host=host,
-            port=port,
+
+        settings = resolve_molmo_profile(
+            resolved_profile,
             load_in_4bit=load_in_4bit,
             cpu_offload=cpu_offload,
             max_crops=max_crops,
@@ -769,6 +802,21 @@ def serve_molmo(
             kv_prefix_cache=kv_prefix_cache,
             quant_backend=resolved_qb,
             compile_model=compile_model,
+        )
+        cfg = _load_config()
+        resolved_model = model_path or cfg.molmo_model_path
+        run_molmo_server(
+            model_path=resolved_model,
+            host=host,
+            port=port,
+            load_in_4bit=settings.quant_backend == "bnb4",
+            cpu_offload=settings.cpu_offload,
+            max_crops=settings.max_crops,
+            early_stop=settings.early_stop,
+            dual_path_int4=settings.dual_path_int4,
+            kv_prefix_cache=settings.kv_prefix_cache,
+            quant_backend=settings.quant_backend,
+            compile_model=settings.compile_model,
         )
 
 

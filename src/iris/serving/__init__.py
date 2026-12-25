@@ -1,25 +1,41 @@
 """Local model serving utilities for Iris."""
 
 from iris.serving.molmo import (
+    MOLMO_PROFILES,
+    LatencySummary,
     MolmoHealthResponse,
     MolmoPredictRequest,
     MolmoPredictResponse,
+    MolmoProfile,
+    MolmoProfileSettings,
+    MolmoRequestRecord,
+    MolmoStatsResponse,
     PointingBackend,
+    QuantBackend,
     TransformersMolmoBackend,
     check_local_molmo_dependencies,
     create_molmo_app,
     export_quantized_molmo,
+    resolve_molmo_profile,
     run_molmo_server,
 )
 
 __all__ = [
+    "MOLMO_PROFILES",
+    "LatencySummary",
     "MolmoHealthResponse",
     "MolmoPredictRequest",
     "MolmoPredictResponse",
+    "MolmoProfile",
+    "MolmoProfileSettings",
+    "MolmoRequestRecord",
+    "MolmoStatsResponse",
     "PointingBackend",
+    "QuantBackend",
     "TransformersMolmoBackend",
     "check_local_molmo_dependencies",
     "create_molmo_app",
     "export_quantized_molmo",
+    "resolve_molmo_profile",
     "run_molmo_server",
 ]
