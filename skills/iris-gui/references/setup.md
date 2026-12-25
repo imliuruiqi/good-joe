@@ -12,15 +12,15 @@ Copy (or symlink) the `skills/iris-gui/` folder into your agent's skill director
 
 | Agent | Global Skill Path | Project-Local Path |
 |---|---|---|
-| **Antigravity** | `~/.gemini/antigravity/skills/iris-gui/` | `<workspace>/.agents/skills/iris-gui/` |
+| **Antigravity** | `~/.gemini/config/skills/iris-gui/` | `<workspace>/.agents/skills/iris-gui/` |
 | **Claude Code** | `~/.claude/skills/iris-gui/` | `<workspace>/.claude/skills/iris-gui/` |
 | **Cursor / Codex** | `~/.agents/skills/iris-gui/` | `<workspace>/.agents/skills/iris-gui/` |
 
 PowerShell example (Antigravity global skill):
 
 ```powershell
-New-Item -ItemType Directory -Force "$HOME\.gemini\antigravity\skills" | Out-Null
-Copy-Item -Recurse -Force "E:\projects\iris\skills\iris-gui" "$HOME\.gemini\antigravity\skills\iris-gui"
+New-Item -ItemType Directory -Force "$HOME\.gemini\config\skills" | Out-Null
+Copy-Item -Recurse -Force "E:\projects\iris\skills\iris-gui" "$HOME\.gemini\config\skills\iris-gui"
 ```
 
 ---
@@ -40,7 +40,7 @@ claude mcp add iris -- uv run --directory E:/projects/iris iris mcp --no-grounde
 claude mcp add iris-android -- uv run --directory E:/projects/iris iris mcp --driver android --adb-port 5038 --no-grounder
 ```
 
-### Option B — Antigravity / Cursor / Claude Desktop (`mcp_config.json`)
+### Option B — Antigravity (`~/.gemini/config/mcp_config.json`) / Cursor / Claude Desktop
 
 ```json
 {
