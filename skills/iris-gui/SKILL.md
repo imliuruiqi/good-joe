@@ -11,7 +11,8 @@ Use **Iris** as your local-first **Visual Hand-Eye & QA Executor** while you act
 
 ## 1. Choose the Right Execution Path
 
-1. **MCP Server attached (Preferred)**: If `iris_*` tools are available in your tool list, call `iris_display_info()` **once** first. It tells you the active driver (`WindowsDriver` / `AndroidDriver`), resolution, `dry_run`, `grounder_configured`, and `vision_configured`.
+1. **MCP Server attached (Preferred)**: If `iris_*` tools are available in your tool list, call `iris_display_info()` **once** first. It reports active driver (`WindowsDriver` / `AndroidDriver`), resolution, `dry_run`, `grounder_configured`, **`grounder_healthy`** (live `/health` probe), and `vision_configured`.
+   - **Important**: `iris mcp` does **NOT** auto-start the local MolmoPoint GPU server (it stays a separate shared HTTP daemon on `127.0.0.1:8000` so MCP restarts don't time out or double-allocate VRAM).
 2. **CLI fallback (No MCP attached)**: Run `iris` commands with `--json` so output is strict, spinner-free JSON.
    - Inside the Iris repo: `uv run iris ... --json`
    - From any other workspace: `uv run --directory <IRIS_REPO> iris ... --json` (or `iris ... --json` if globally installed via `uv tool install`).
@@ -28,12 +29,15 @@ Use **Iris** as your local-first **Visual Hand-Eye & QA Executor** while you act
   - `iris_see(condition)`, `iris_expect(condition)`, `iris_wait_for(condition, timeout_s=10.0)`, `iris_extract(prompt, fields={"answer": "int"})`, `iris_act(goal, max_steps=15, expect=None, output_fields=None, dry_run=None)`
 
 ### Recommended Agent Loop (When YOU Are Already a Multimodal Agent)
-1. Call `iris_display_info()` once to check driver and capabilities.
-2. Call `iris_screenshot()` to see the current screen.
-3. Act deterministically:
-   - If `grounder_configured=True`: pass descriptive `target="..."` to `iris_click` / `iris_type_text` (pixel-accurate local grounding, zero extra cloud tokens).
-   - If `grounder_configured=False`: estimate normalized `[0.0, 1.0]` `(x, y)` from the screenshot and call `iris_click(x=..., y=...)` directly — **do NOT fail or try to launch an 8B GPU server just to click**.
-4. Re-capture `iris_screenshot()` after state transitions (app launch, navigation, submit) to verify the result yourself, or delegate multi-step sub-goals to `iris_act(goal, expect=..., output_fields=...)` when `vision_configured=True`.
+1. Call `iris_display_info()` once to check driver and live capabilities.
+2. **MolmoPoint Grounder is recommended** for dense 4K desktop/game UI:
+   - If `grounder_healthy=True`: pass descriptive `target="..."` to `iris_click` / `iris_type_text` (pixel-accurate local grounding, zero extra cloud tokens).
+   - If `grounder_configured=True` and `grounder_healthy=False`: MolmoPoint is not running yet. Tell the user and offer to start it (or give them the command for their GPU profile from [`references/setup.md`](references/setup.md)):
+     - 8–12 GB GPU (default): `uv run iris serve-molmo -P balanced` (~7.3 GB VRAM)
+     - 16 GB+ GPU (fastest): `uv run iris serve-molmo -P turbo` (~11.4 GB VRAM, ~244 ms warm)
+     - Linux/WSL2 FP8: `uv run iris serve-molmo -P fp8` (~10.3 GB VRAM, highest precision)
+   - If the user wants zero-VRAM mode right now (or `grounder_configured=False`): take `iris_screenshot()`, estimate normalized `[0.0, 1.0]` `(x, y)`, and call `iris_click(x=..., y=...)` directly.
+3. Call `iris_screenshot()` before acting and after key state transitions (app launch, navigation, submit) to verify, or delegate multi-step sub-goals to `iris_act(goal, expect=..., output_fields=...)` when `vision_configured=True`.
 
 ## 3. CLI Fallback Workflow (Always Use `--json`)
 
@@ -68,7 +72,7 @@ uv run iris trace list --json
 - **Describe targets visually**: Include visible text, color, icon shape, and approximate screen area (e.g., `"green '=' button at bottom-right of Calculator"`).
 - **Android scrolling**: ALWAYS use `iris_scroll` / `iris scroll` (`delta_y < 0` scrolls down, `delta_y > 0` scrolls up) instead of `drag` for lists/feeds so you do not trigger Android's bottom Home navigation gesture bar.
 - **Cross-shell `--extract-fields`**: Always pass `key:type,key2:type2` (e.g., `--extract-fields answer:int,tags:list[str]`) instead of quoted JSON — Windows PowerShell strips double quotes inside single-quoted arguments.
-- **Do not auto-start `iris serve-molmo`**: Starting the 8B local Grounder consumes 7–11 GB VRAM and blocks a terminal; only start it if the user explicitly asks.
+- **Starting `iris serve-molmo`**: MolmoPoint uses 7–11 GB VRAM and runs as a long-lived background HTTP server (`http://127.0.0.1:8000`). Confirm with the user (or follow their explicit request) before launching it as a background process, and verify readiness via `GET http://127.0.0.1:8000/health` or `iris_display_info()`.
 - **Token & latency defaults**: `IRIS_VISION_THINKING_BUDGET=0` is already the default, and `iris_act` supports multi-action batching + 4K grid diff automatically. Use `--thinking-budget 1024` only for unusually hard reasoning tasks.
 - **Safety & human override**:
   - Pass `dry_run=True` / `--dry-run` to preview Plan + Ground + Trace without injecting real input.

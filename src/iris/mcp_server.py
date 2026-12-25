@@ -151,14 +151,16 @@ def create_mcp_server(
             "Pure-vision, local-first GUI automation server for Windows desktop and Android ADB."
         ),
         instructions=(
-            "Call iris_display_info once to check active driver, resolution, and whether a "
-            "dedicated Grounder or Vision model is configured. Use iris_screenshot to observe "
-            "the screen before acting. Prefer natural-language `target` descriptions when a "
-            "Grounder is available, or pass normalized [0.0, 1.0] `(x, y)` coordinates directly "
-            "(works with zero GPU/API key). On Android, ALWAYS use iris_scroll (delta_y < 0 down, "
-            "delta_y > 0 up) instead of iris_drag for scrolling lists/feeds to avoid triggering "
-            "the OS bottom Home gesture. Use dry_run=True to preview risky actions, and never "
-            "execute destructive, account-modifying, or financial actions without user approval."
+            "Call iris_display_info once to check active driver, resolution, grounder_healthy, "
+            "and vision_configured. Use iris_screenshot to observe the screen before acting. "
+            "When grounder_healthy=True (recommended), pass natural-language `target` descriptions "
+            "to iris_click/iris_type_text for pixel-accurate local grounding. Note that iris mcp "
+            "does NOT auto-start the local MolmoPoint GPU server; if grounder_configured=True but "
+            "grounder_healthy=False, either ask the user to start `iris serve-molmo` (recommended "
+            "for dense 4K/game UI) or pass normalized [0.0, 1.0] `(x, y)` coordinates directly. "
+            "On Android, ALWAYS use iris_scroll (delta_y < 0 down, delta_y > 0 up) instead of "
+            "iris_drag for scrolling lists/feeds. Use dry_run=True to preview risky actions, and "
+            "never execute destructive, account-modifying, or financial actions without approval."
         ),
         version="0.1.0",
     )
@@ -170,10 +172,16 @@ def create_mcp_server(
     async def iris_display_info() -> dict[str, Any]:
         engine = _get_primitives()
         display = engine.driver.display_info()
+        grounder_healthy = False
+        if engine.grounder is not None:
+            probe = getattr(engine.grounder, "health_check", None)
+            grounder_healthy = bool(await probe()) if callable(probe) else True
         payload: dict[str, Any] = {
             "driver": type(engine.driver).__name__,
             "dry_run": engine.dry_run,
             "grounder_configured": engine.grounder is not None,
+            "grounder_healthy": grounder_healthy,
+            "grounder_kind": engine.config.grounder_kind if engine.grounder is not None else None,
             "vision_configured": engine.vision is not None,
             "display": display.model_dump(mode="json"),
         }

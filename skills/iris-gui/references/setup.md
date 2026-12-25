@@ -78,16 +78,39 @@ iris doctor --json
 
 ---
 
-## 4. Optional: Local Grounder Server (Pixel-Accurate `target="..."`)
+## 4. Recommended: Local Grounder Server (Pixel-Accurate `target="..."`)
 
-If you want pixel-accurate local grounding (`iris_ground` and natural-language `target="..."` in `iris_click`), start a local Grounder in a separate terminal:
+`iris mcp` does **not** auto-start a local Grounder server (keeping the GPU model in a single shared daemon avoids MCP startup timeouts and duplicate VRAM allocation across sessions). Start it once in a separate terminal (or background daemon) before running tasks:
 
-- **MolmoPoint-GUI-8B** (requires `uv sync --extra molmo-local` and an 8–16 GB NVIDIA GPU):
-  ```bash
-  uv run --directory E:/projects/iris iris serve-molmo -m "E:\models\MolmoPoint-GUI-8B-bnb4"
-  ```
-- **Lightweight OpenAI-compatible Grounder** (Holo1.5 / Holo2 / UI-Venus / Qwen-VL on `llama-server` or Ollama):
-  Set `IRIS_GROUNDER_KIND=openai`, `IRIS_GROUNDER_URL=http://127.0.0.1:8080/v1`, `IRIS_GROUNDER_MODEL=...`.
+### Option A — MolmoPoint-GUI-8B (Recommended for 4K Desktop & Games)
+
+Requires `uv sync --extra molmo-local` and an NVIDIA GPU. Set `IRIS_MOLMO_MODEL_PATH` in `.env` (or pass `-m <path>`):
+
+```bash
+# Optional one-time offline pre-quantization (33 GB FP32 -> 6.6 GB, ~6s startup):
+uv run --directory E:/projects/iris iris quantize-molmo --model-path "E:\models\MolmoPoint-GUI-8B" --out "E:\models\MolmoPoint-GUI-8B-bnb4"
+```
+
+Choose a profile (`-P`) matching your GPU VRAM:
+
+| Profile (`-P`) | Best For | Peak VRAM | RTX 5080 Latency | Command |
+|---|---|---:|---:|---|
+| **`balanced`** *(default)* | 8–12 GB GPUs, or sharing GPU with games/apps | **~7.3 GB** | ~506 ms | `uv run --directory E:/projects/iris iris serve-molmo -P balanced` |
+| **`fast`** | 16 GB+ GPUs, single-click workflows (7.3 px center) | ~11.4 GB | **~435 ms** | `uv run --directory E:/projects/iris iris serve-molmo -P fast` |
+| **`turbo`** | 16 GB+ GPUs, fastest repeated queries on same screen | ~11.4 GB | **~435 ms** cold / **~244 ms** warm | `uv run --directory E:/projects/iris iris serve-molmo -P turbo` |
+| **`fp8`** *(Linux/WSL2 only)* | Dedicated Linux GPU host, highest precision (6.7 px) | ~10.3 GB | ~476 ms | `uv run --directory E:/projects/iris iris serve-molmo -P fp8 --host 0.0.0.0` |
+
+Verify it is ready: `curl http://127.0.0.1:8000/health` (or call `iris_display_info()` and check `grounder_healthy: true`).
+
+### Option B — Lightweight OpenAI-Compatible Grounders (2B–4B / GGUF / Ollama)
+
+For smaller GPUs or existing `llama-server` / `vLLM` / `Ollama` servers, set:
+- `IRIS_GROUNDER_KIND=openai`
+- `IRIS_GROUNDER_URL=http://127.0.0.1:8080/v1`
+- `IRIS_GROUNDER_MODEL=<model-name>`
+- `IRIS_GROUNDER_PRESET=holo15 | holo2 | ui_venus | qwen_vl`
+
+Or pass `--grounder-kind openai --grounder-preset holo2 --grounder-url http://127.0.0.1:8080/v1` to `iris mcp` / `iris act`.
 
 ---
 

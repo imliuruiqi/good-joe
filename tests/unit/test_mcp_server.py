@@ -125,6 +125,7 @@ async def test_mcp_server_tool_calls_end_to_end(
     assert info["display"]["width"] == 800
     assert info["display"]["height"] == 600
     assert info["grounder_configured"] is True
+    assert info["grounder_healthy"] is True
     assert info["vision_configured"] is True
 
     # 2. screenshot -> ImageContent (JPEG)

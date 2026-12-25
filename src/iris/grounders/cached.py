@@ -47,3 +47,16 @@ class CachingGrounder:
     async def invalidate(self, target: str) -> None:
         """Invalidate the cached patch for `target` (e.g., if a click failed to take effect)."""
         await self._cache.invalidate(self._cache_key(target))
+
+    async def health_check(self) -> bool:
+        """Delegate health probing to the wrapped grounder if supported."""
+        probe = getattr(self._inner, "health_check", None)
+        if callable(probe):
+            return bool(await probe())
+        return True
+
+    async def aclose(self) -> None:
+        """Delegate cleanup to the wrapped grounder if supported."""
+        close_fn = getattr(self._inner, "aclose", None)
+        if callable(close_fn):
+            await close_fn()
