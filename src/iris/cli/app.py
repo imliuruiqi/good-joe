@@ -381,10 +381,12 @@ def type_cmd(
     grounder_url: GrounderUrlOpt = None,
     driver: DriverOpt = None,
     adb_serial: AdbSerialOpt = None,
+    adb_port: AdbPortOpt = None,
     cache_dir: CacheDirOpt = None,
+    json_output: JsonOpt = False,
 ) -> None:
     """Type Unicode text into the focused control (or click --target first)."""
-    with _cli_guard():
+    with _cli_guard(json_output=json_output or True):
         client = Iris(
             **_resolve_session_kwargs(
                 molmo_url=molmo_url,
@@ -392,6 +394,7 @@ def type_cmd(
                 grounder_url=grounder_url,
                 driver_kind=driver,
                 adb_serial=adb_serial,
+                adb_port=adb_port,
                 dry_run=dry_run,
                 cache_dir=cache_dir,
                 use_grounder=target is not None,
@@ -406,11 +409,15 @@ def press(
     dry_run: DryRunOpt = False,
     driver: DriverOpt = None,
     adb_serial: AdbSerialOpt = None,
+    adb_port: AdbPortOpt = None,
+    json_output: JsonOpt = False,
 ) -> None:
     """Press a key or key chord."""
-    with _cli_guard():
+    with _cli_guard(json_output=json_output or True):
         client = Iris(
-            **_resolve_session_kwargs(driver_kind=driver, adb_serial=adb_serial, dry_run=dry_run)
+            **_resolve_session_kwargs(
+                driver_kind=driver, adb_serial=adb_serial, adb_port=adb_port, dry_run=dry_run
+            )
         )
         typer.echo(client.press(keys).model_dump_json())
 
@@ -429,9 +436,11 @@ def scroll(
     grounder_url: GrounderUrlOpt = None,
     driver: DriverOpt = None,
     adb_serial: AdbSerialOpt = None,
+    adb_port: AdbPortOpt = None,
+    json_output: JsonOpt = False,
 ) -> None:
     """Scroll vertically or horizontally."""
-    with _cli_guard():
+    with _cli_guard(json_output=json_output or True):
         client = Iris(
             **_resolve_session_kwargs(
                 molmo_url=molmo_url,
@@ -439,6 +448,7 @@ def scroll(
                 grounder_url=grounder_url,
                 driver_kind=driver,
                 adb_serial=adb_serial,
+                adb_port=adb_port,
                 dry_run=dry_run,
                 use_grounder=target is not None,
             )
@@ -452,14 +462,17 @@ def see(
     vision: VisionOpt = None,
     driver: DriverOpt = None,
     adb_serial: AdbSerialOpt = None,
+    adb_port: AdbPortOpt = None,
+    json_output: JsonOpt = False,
 ) -> None:
     """Check whether a visual condition holds on screen (exit 0 if true, 1 if false)."""
-    with _cli_guard(exit_code=2):
+    with _cli_guard(exit_code=2, json_output=json_output or True):
         client = Iris(
             **_resolve_session_kwargs(
                 vision=vision,
                 driver_kind=driver,
                 adb_serial=adb_serial,
+                adb_port=adb_port,
                 require_vision=True,
             )
         )
@@ -475,14 +488,17 @@ def expect(
     vision: VisionOpt = None,
     driver: DriverOpt = None,
     adb_serial: AdbSerialOpt = None,
+    adb_port: AdbPortOpt = None,
+    json_output: JsonOpt = False,
 ) -> None:
     """Assert that a visual condition is currently true."""
-    with _cli_guard():
+    with _cli_guard(json_output=json_output or True):
         Iris(
             **_resolve_session_kwargs(
                 vision=vision,
                 driver_kind=driver,
                 adb_serial=adb_serial,
+                adb_port=adb_port,
                 require_vision=True,
             )
         ).expect(condition)
@@ -495,16 +511,19 @@ def wait_for(
     vision: VisionOpt = None,
     driver: DriverOpt = None,
     adb_serial: AdbSerialOpt = None,
+    adb_port: AdbPortOpt = None,
     timeout: Annotated[float, typer.Option("--timeout", help="Timeout in seconds.")] = 10.0,
     interval: Annotated[float, typer.Option("--interval", help="Poll interval seconds.")] = 0.5,
+    json_output: JsonOpt = False,
 ) -> None:
     """Poll until a visual condition becomes true or time out."""
-    with _cli_guard():
+    with _cli_guard(json_output=json_output or True):
         client = Iris(
             **_resolve_session_kwargs(
                 vision=vision,
                 driver_kind=driver,
                 adb_serial=adb_serial,
+                adb_port=adb_port,
                 require_vision=True,
             )
         )

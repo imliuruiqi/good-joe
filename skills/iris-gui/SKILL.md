@@ -11,9 +11,12 @@ Use **Iris** as your local-first **Visual Hand-Eye & QA Executor** while you act
 
 ## 1. Choose the Right Execution Path
 
-1. **MCP Server attached (Preferred)**: If `iris_*` tools are available in your tool list, call `iris_display_info()` **once** first. It reports active driver (`WindowsDriver` / `AndroidDriver`), resolution, `dry_run`, `grounder_configured`, **`grounder_healthy`** (live `/health` probe), and `vision_configured`.
+1. **MCP Server attached (STRONGLY PREFERRED — check BOTH eager AND lazy MCP servers!)**:
+   - Look for `iris_*` in your direct tool list **OR** under a lazy-loaded MCP server named `iris` (e.g., invoked via `call_mcp_tool(ServerName="iris", ToolName="iris_display_info", Arguments={})`).
+   - **NEVER fall back to CLI if an `iris` MCP server is available** (eager or lazy): MCP avoids repeated `uv run` startup overhead, avoids shell sandbox prompts, and returns screenshots directly without temp files.
+   - Call `iris_display_info()` **once** first. It reports active driver (`WindowsDriver` / `AndroidDriver`), resolution, `dry_run`, `grounder_configured`, **`grounder_healthy`** (live `/health` probe), and `vision_configured`.
    - **Important**: `iris mcp` does **NOT** auto-start the local MolmoPoint GPU server (it stays a separate shared HTTP daemon on `127.0.0.1:8000` so MCP restarts don't time out or double-allocate VRAM).
-2. **CLI fallback (No MCP attached)**: Run `iris` commands with `--json` so output is strict, spinner-free JSON.
+2. **CLI fallback (ONLY when no `iris` MCP server exists at all)**: Run `iris` commands with `--json` so output is strict, spinner-free JSON.
    - Inside the Iris repo: `uv run iris ... --json`
    - From any other workspace: `uv run --directory <IRIS_REPO> iris ... --json` (or `iris ... --json` if globally installed via `uv tool install`).
 
