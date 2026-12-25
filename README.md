@@ -1,18 +1,25 @@
 # Iris
 
-Pure-vision, AI-native, local-first, cross-platform GUI automation framework built with Python (`uv`), `pydantic` v2, `pydantic-ai`, and strict `Protocol` decoupling.
+Pure-vision, local-first, cross-platform GUI hand-eye & visual QA automation framework built with Python 3.12 (`uv`), Pydantic v2, `pydantic-ai`, and MCP v2.
+
+> **Positioning**: Local-first visual hand-eye & non-DOM QA engine for **Windows 4K Desktop**, **DirectX/Vulkan Games**, and **Android ADB** — usable as a Python QA SDK, CLI, or a **19-tool MCP Server** for Claude Code / Antigravity / Cursor.
 
 ## Highlights
 
-- **Pure-Vision & Natural Language First**: Operate the desktop with intuitive primitives (`click`, `double_click`, `right_click`, `drag`, `scroll`, `type_text`, `press`, `see`, `extract`, `expect`, `wait_for`, `act`).
-- **Dual-Model Precision**: Separates high-level planning (`VisionProvider` via `pydantic-ai` — Gemini, OpenAI, Anthropic, or local OpenAI-compatible models) from specialized GUI point grounding (`MolmoPointHttpGrounder`), normalized internally to `[0.0, 1.0]`.
-- **Low-Cost Execution**:
-  - `VisualPatchCache` (`CachingGrounder`) matches repeated UI targets via OpenCV template matching at zero model cost, automatically invalidating stale cache entries when an action causes no screen change.
-  - Fast pixel-diff pre-check (`compare_screenshots`) avoids unnecessary VLM verification calls.
-- **Stateful & Stateless Modes**:
-  - Stateless functions (`iris.click(...)`) & Typer CLI (`iris ground`, `iris click`, `iris see`, `iris act`) — ready for external AI agents (e.g., Claude Code) to use Iris as a Grounder + Executor skill.
-  - Stateful `Agent` / `AsyncAgent` preserving full text step history and a bounded sliding window of recent screenshots.
-- **Windows Primary-Display Driver**: Per-Monitor DPI Awareness v2, 64-bit Win32 `SendInput`, native Unicode/Chinese text input (plus clipboard paste mode), UAC/elevated window detection, and mouse-corner fail-safe.
+- **Pure-Vision & QA Assertion Ergonomics**:
+  - Natural-language primitives (`click`, `double_click`, `right_click`, `drag`, `scroll`, `type_text`, `press`, `hold_key`, `see`, `extract`, `expect`, `wait_for`, `act`) + app/window lifecycle helpers (`launch_app`, `focus_window`, `is_process_running`, `close_process`).
+  - Built-in QA assertions: `agent.act("...", expect="Green banner visible")`, `result.expect_succeeded()`, `result.expect_changed()`, and `dry_run=True` simulation mode.
+- **High-Speed Windows 4K + Game Capture (`WindowsDriver`)**:
+  - Zero-dependency pure-`ctypes` **DXGI Desktop Duplication** (`~17.6 ms` 4K capture, supports fullscreen DirectX/Vulkan games) with automatic fallback to persistent GDI `mss`.
+  - Zero-copy `_rgb_cache` + OpenCV `resize_jpeg` (`4.2 ms`) + native-resolution 4K ROI pixel-diff (`4.0 ms`) — **6.5× faster** local visual pipeline (`284 ms -> 43 ms/step`).
+  - Per-Monitor DPI Awareness v2, 64-bit Win32 `SendInput`, Unicode/Chinese typing, UAC detection, global `Esc` / human mouse takeover interrupts, fail-safe corner, and optional Win32 click highlight overlay.
+- **Android ADB Driver (`AndroidDriver`)**:
+  - Zero extra Python dependencies: `screencap -p` (auto orientation), `tap` / long-press / `swipe` / `scroll`, ASCII & ADBKeyboard `ADB_INPUT_B64` CJK input, `keyevent` / `keycombination`, custom `--adb-port`, and zero-VRAM `--no-grounder` mode.
+- **Dual-Model Precision & 2-Tier Low-Cost Acceleration**:
+  - Separates high-level planning (`VisionProvider` via `pydantic-ai` with configurable `IRIS_VISION_THINKING_BUDGET`) from specialized local GUI grounding (`MolmoPoint-GUI-8B` or `OpenAIVisionGrounder`), protected by a Planner-Grounder Drift Guard.
+  - **Tier 1 (`LocalExperienceStore`)**: bilingual EN/CJK semantic trajectory memory to skip redundant multi-step exploration.
+  - **Tier 2 (`VisualPatchCache`)**: millisecond OpenCV template matching for zero-model repeated coordinates.
+- **Observability**: Offline Material Design 3 HTML Trace Viewer (`report.html` + `summary.md` + `iris trace view`).
 
 ## Quick Start
 
@@ -20,16 +27,15 @@ Pure-vision, AI-native, local-first, cross-platform GUI automation framework bui
 from pydantic import BaseModel
 import iris
 
-# Configure once (or via IRIS_MOLMO_URL / IRIS_VISION_MODEL / IRIS_CACHE_DIR / IRIS_TRACE_DIR)
 iris.configure(
-    grounder="http://localhost:8000",          # Local/WSL MolmoPoint-GUI-8B server
-    vision="google-gla:gemini-2.5-flash",      # Any pydantic-ai provider
+    grounder="http://localhost:8000",          # Local MolmoPoint-GUI-8B server (or IRIS_GROUNDER_KIND=openai)
+    vision="google:gemini-3.8-flash",          # Any pydantic-ai provider
     cache=".iris_cache",
     tracer=".iris_traces",
 )
 
-# Stateless primitives
-iris.click("Search input box")
+# Stateless primitives with fluent QA assertions
+iris.click("Search input box", verify_change=True).expect_succeeded().expect_changed()
 iris.type_text("你好，Iris！")
 iris.press("enter")
 iris.wait_for("Search results are visible", timeout_s=10.0)
@@ -40,29 +46,29 @@ class PriceInfo(BaseModel):
 
 info = iris.extract("Extract total price and currency", schema=PriceInfo)
 
-# Stateful Agent with operation history + autonomous dual-model act()
+# Stateful Agent with Experience Memory + post-act visual assertion
 agent = iris.Agent(
     grounder="http://localhost:8000",
-    vision="google-gla:gemini-2.5-flash",
+    vision="google:gemini-3.8-flash",
     cache=".iris_cache",
+    experience=".iris_experience",
     tracer=".iris_traces",
 )
-agent.click("Settings gear icon")
-result = agent.act("Enable dark mode", max_steps=10)
+result = agent.act(
+    "Enter 'Iris2026' and submit the form",
+    expect="Green CONFIRMED: Iris2026 banner is visible",
+    max_steps=8,
+)
 ```
 
 ## Native Local MolmoPoint-GUI-8B Server (Windows & Linux)
 
-Install the optional local CUDA 12.8 dependencies (`torch+cu128`, `bitsandbytes`, `transformers`, `fastapi`, `uvicorn`):
-
 ```bash
 uv sync --extra molmo-local
 
-# Recommended one-time offline pre-quantization (shrinks 33 GB FP32 -> 6.6 GB, ~6s startup):
+# Recommended one-time offline pre-quantization (33 GB FP32 -> 6.6 GB, ~6s startup):
 uv run iris quantize-molmo --model-path "E:\models\MolmoPoint-GUI-8B" --out "E:\models\MolmoPoint-GUI-8B-bnb4"
 ```
-
-Choose one of three serving modes based on your GPU VRAM and platform (see [docs/GROUNDING_SERVING.md](docs/GROUNDING_SERVING.md) for full details and [experiments/grounding_bench/README.md](experiments/grounding_bench/README.md) for preserved RTX 5080 benchmarks):
 
 | Mode | Best For | Peak VRAM | RTX 5080 Latency | Command |
 |---|---|---:|---:|---|
@@ -70,35 +76,15 @@ Choose one of three serving modes based on your GPU VRAM and platform (see [docs
 | **② 16GB+ DualPath Turbo** *(recommended)* | 16 GB+ GPUs on Windows or Linux (zero Triton) | ~11.4 GB | **~435 ms** cold / **~244 ms** warm | Add `--dual-path-int4` (and `--kv-prefix-cache` for same-screen multi-query) |
 | **③ Linux/WSL2 Advanced** | Dedicated Linux GPU host or highest FP8 precision (6.7 px) | ~10.3–11.3 GB | ~433–476 ms | Add `--host 0.0.0.0 --compile` (optional `--quant-backend torchao-fp8`) |
 
-Or configure `IRIS_MOLMO_MODEL_PATH` in `.env` (e.g. a local NTFS directory) and simply run:
-
-```bash
-uv run iris serve-molmo
-```
-
-> **Alternative lightweight models**: Iris also ships `iris.OpenAIVisionGrounder` (presets: `holo15`, `holo2`, `ui_venus`, `qwen_vl`) for connecting to `llama-server` (GGUF), `vLLM`, or `Ollama`. See [docs/GROUNDING_SERVING.md](docs/GROUNDING_SERVING.md).
-
-## CLI (for Humans & External AI Agents)
-
-```bash
-uv run iris doctor
-uv run iris serve-molmo --no-cpu-offload --dual-path-int4 --kv-prefix-cache
-uv run iris screenshot --out screen.png
-uv run iris ground "the red SUBMIT button"
-uv run iris click "the red SUBMIT button" --verify-change --cache-dir .iris_cache
-uv run iris type "你好Iris" --target "Name input field"
-uv run iris press "ctrl+s"
-uv run iris see "Save confirmation banner is visible" --vision google:gemini-3.8-flash
-uv run iris act "Open Notepad and write hello" --vision google:gemini-3.8-flash
-uv run iris trace list
-uv run iris trace view
-uv run iris mcp --transport stdio                  # MCP Server for Claude Code / Antigravity
-uv run iris mcp --driver android --transport stdio # MCP Server targeting Android ADB
-```
+> **Alternative lightweight grounders**: Set `IRIS_GROUNDER_KIND=openai` (or pass `--grounder-kind openai`) to connect to `llama-server` (GGUF), `vLLM`, or `Ollama` via `OpenAIVisionGrounder` (`holo15`, `holo2`, `ui_venus`, `qwen_vl`). See [docs/GROUNDING_SERVING.md](docs/GROUNDING_SERVING.md).
 
 ## MCP Server (Claude Code / Antigravity / Cursor)
 
-Iris ships a built-in Model Context Protocol (`mcp` v2) server exposing 13 native GUI tools (`iris_display_info`, `iris_screenshot`, `iris_ground`, `iris_click`, `iris_drag`, `iris_scroll`, `iris_type_text`, `iris_press`, `iris_wait`, `iris_see`, `iris_wait_for`, `iris_extract`, `iris_act`):
+Iris ships a built-in **MCP v2** server exposing **19 native tools**:
+- **Observe & Assert**: `iris_display_info`, `iris_screenshot`, `iris_ground`, `iris_see`, `iris_expect`, `iris_wait_for`, `iris_extract`
+- **Act & Game Input**: `iris_click`, `iris_drag`, `iris_scroll`, `iris_type_text`, `iris_press`, `iris_hold_key`, `iris_wait`
+- **App Lifecycle**: `iris_launch_app`, `iris_focus_window`, `iris_process_alive`, `iris_close_app`
+- **Autonomous Loop**: `iris_act` (with optional `expect` & `dry_run`)
 
 ```json
 {
@@ -111,7 +97,32 @@ Iris ships a built-in Model Context Protocol (`mcp` v2) server exposing 13 nativ
 }
 ```
 
-Pass `--driver android` (and optional `--adb-serial <id>`) in `args` to control an Android phone/emulator over ADB, or `--dry-run` for safe simulation.
+Pass `--driver android` (plus optional `--adb-port 5038` / `--no-grounder`) in `args` to control an Android phone/emulator over ADB, or `--dry-run` for safe simulation.
+
+## CLI Reference
+
+```bash
+uv run iris doctor                                       # Check Windows DXGI/GDI + Grounder
+uv run iris doctor --driver android                      # Check Android ADB devices + Grounder
+uv run iris screenshot --out screen.png                  # Capture desktop (or --driver android)
+uv run iris ground "the red SUBMIT button"               # Ground coordinates without clicking
+uv run iris click "the red SUBMIT button" --verify-change --cache-dir .iris_cache
+uv run iris type "你好Iris" --target "Name input field"
+uv run iris press "ctrl+s"                               # Or "back" / "home" on Android
+uv run iris act "Open Settings and open Battery" --driver android --expect "Battery page visible"
+uv run iris trace list && uv run iris trace view         # Open offline Material Design 3 viewer
+uv run iris mcp --transport stdio                        # Start 19-tool MCP v2 server
+```
+
+## Documentation
+
+| Document | Audience | Purpose |
+|---|---|---|
+| [AGENTS.md](AGENTS.md) | AI Coding Agents | Repository map, invariants, quality gates, and environment gotchas |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Humans & Agents | Layered architecture, Mermaid data flows, 7 Protocols, and extension guide |
+| [docs/GROUNDING_SERVING.md](docs/GROUNDING_SERVING.md) | Humans & Agents | MolmoPoint-GUI-8B serving modes, quantization, and OpenAI grounders |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | Humans & Agents | Completed milestones, benchmarks, and upcoming priorities |
+| [skills/iris-gui/SKILL.md](skills/iris-gui/SKILL.md) | External AI Agents | Operating Windows desktop, games, and Android via Iris MCP / CLI |
 
 ## Development & Quality Gates
 
@@ -119,6 +130,6 @@ Pass `--driver android` (and optional `--adb-serial <id>`) in `args` to control 
 uv sync
 uv run ruff check .
 uv run mypy src tests
-uv run pytest -m "not integration" -v
+uv run pytest -m "not integration" -q
 uv run pytest -m integration -v -s
 ```

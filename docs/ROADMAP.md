@@ -69,5 +69,8 @@
   - 零外部依赖纯 `ctypes` **DXGI Desktop Duplication** 后端（`IRIS_DRIVER__CAPTURE_BACKEND=auto|dxgi|gdi`，自动回退至持久化线程局部 `mss` GDI）：4K 截屏从 **92.3 ms → 17.6 ms（5.2×）**，且支持硬件加速/独占全屏 DirectX & Vulkan 游戏。
   - `Screenshot` 零拷贝 `_rgb_cache` + OpenCV `INTER_AREA`/`imencode` 加速：4K → 1024px JPEG 从 **59.4 ms → 4.2 ms（14.2×）**，4K ROI Diff 从 **40.1 ms → 4.0 ms（10.1×）**，单步纯本地视觉流水线合计压缩 **6.5×（284 ms → 43 ms）**。
 
+- **文档与 AI Agent 可读性体系**：
+  - 根目录新增 [AGENTS.md](../AGENTS.md)（仓库地图、架构不变量、质量门禁与避坑指南）与 [docs/ARCHITECTURE.md](./ARCHITECTURE.md)（分层架构 Mermaid 图、数据流图、7 个正交 Protocol 与扩展指南），全面更新 [README.md](../README.md) 与 [skills/iris-gui/SKILL.md](../skills/iris-gui/SKILL.md)。
+
 ### 🥇 下一步优先（Step 3 剩余项）
 1. **其余跨平台 `Driver`**：扩展 `MacOSDriver` / `LinuxDriver` 及多显示器 / 单窗口作用域。
