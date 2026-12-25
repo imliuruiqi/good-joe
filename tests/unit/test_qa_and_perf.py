@@ -49,9 +49,12 @@ def test_4k_roi_diff_detects_small_localized_digit_change() -> None:
     shot_a = Screenshot.from_pil(img_a)
     shot_b = Screenshot.from_pil(img_b)
 
-    # Without focus_point, 45x45 / (3840x2160) = 0.024% < 0.1% -> full-frame diff misses it
+    # Global ratio alone is 0.024% < 0.1%, yet grid-tile diff catches it without focus_point
     diff_global = compare_screenshots(shot_a, shot_b)
-    assert diff_global.changed is False
+    assert diff_global.changed_ratio < 0.001
+    assert diff_global.max_tile_changed_ratio is not None
+    assert diff_global.max_tile_changed_ratio >= 0.005
+    assert diff_global.changed is True
     assert diff_global.roi_changed_ratio is None
 
     # With focus_point near the interacted element, native-res local ROI detects it cleanly!

@@ -44,6 +44,15 @@ PlannedActionKind = Literal[
     "finish",
     "fail",
 ]
+BatchActionKind = Literal[
+    "click",
+    "double_click",
+    "right_click",
+    "scroll",
+    "type_text",
+    "press",
+    "wait",
+]
 
 
 class NormalizedPoint(BaseModel):
@@ -270,6 +279,37 @@ class StepTimings(BaseModel):
     total_ms: float = Field(default=0.0, ge=0.0)
 
 
+class QueuedAction(BaseModel):
+    """Non-recursive follow-up action executed sequentially within the same planner turn."""
+
+    model_config = ConfigDict(frozen=True)
+
+    action: BatchActionKind
+    target_description: str | None = None
+    target_box: NormalizedBox | None = None
+    coarse_point: NormalizedPoint | None = None
+    text: str | None = None
+    keys: list[str] = Field(default_factory=list)
+    scroll_delta_y: int = 0
+    wait_seconds: float = Field(default=1.0, ge=0.0)
+    expected_outcome: str | None = None
+
+    def to_planned_action(self, reasoning: str) -> PlannedAction:
+        """Convert this queued follow-up action into an executable `PlannedAction`."""
+        return PlannedAction(
+            action=self.action,
+            reasoning=reasoning,
+            target_description=self.target_description,
+            target_box=self.target_box,
+            coarse_point=self.coarse_point or (self.target_box.center if self.target_box else None),
+            text=self.text,
+            keys=list(self.keys),
+            scroll_delta_y=self.scroll_delta_y,
+            wait_seconds=self.wait_seconds,
+            expected_outcome=self.expected_outcome,
+        )
+
+
 class PlannedAction(BaseModel):
     """Structured next-step decision emitted by a VisionProvider planner."""
 
@@ -289,6 +329,7 @@ class PlannedAction(BaseModel):
     wait_seconds: float = Field(default=1.0, ge=0.0)
     expected_outcome: str | None = None
     final_answer: str | None = None
+    follow_up_actions: list[QueuedAction] = Field(default_factory=list)
     usage: TokenUsage | None = None
 
     @property

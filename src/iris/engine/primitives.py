@@ -24,6 +24,7 @@ from iris.core.types import (
     ActionResult,
     GroundingResult,
     MouseButton,
+    NormalizedBox,
     NormalizedPoint,
     Screenshot,
     TokenUsage,
@@ -156,6 +157,7 @@ class AsyncPrimitives:
         action_name: str,
         screenshot: Screenshot,
         hint: NormalizedPoint | None = None,
+        hint_box: NormalizedBox | None = None,
     ) -> tuple[GroundingResult, str | None]:
         if isinstance(target, NormalizedPoint):
             return (
@@ -166,8 +168,22 @@ class AsyncPrimitives:
         located = await grounder.locate(screenshot, target, hint=hint)
         max_drift = self._config.max_grounder_drift_ratio
         if hint is not None and max_drift > 0.0:
+            inside_padded_box = False
+            effective_max_drift = max_drift
+            if hint_box is not None:
+                box_w = hint_box.x2 - hint_box.x1
+                box_h = hint_box.y2 - hint_box.y1
+                pad_x = max(0.01, 0.35 * box_w)
+                pad_y = max(0.01, 0.35 * box_h)
+                inside_padded_box = (
+                    (hint_box.x1 - pad_x) <= located.point.x <= (hint_box.x2 + pad_x)
+                    and (hint_box.y1 - pad_y) <= located.point.y <= (hint_box.y2 + pad_y)
+                )
+                if not inside_padded_box:
+                    box_diag = math.hypot(box_w, box_h)
+                    effective_max_drift = min(max_drift, max(0.05, 1.25 * box_diag))
             norm_drift = math.hypot(located.point.x - hint.x, located.point.y - hint.y)
-            if norm_drift > max_drift:
+            if not inside_padded_box and norm_drift > effective_max_drift:
                 located = GroundingResult(
                     point=hint,
                     box=located.box,
@@ -175,7 +191,8 @@ class AsyncPrimitives:
                     source="direct",
                     raw_text=(
                         f"[drift_guard fallback: grounder=({located.point.x:.3f}, "
-                        f"{located.point.y:.3f}) drifted {norm_drift:.2f} > {max_drift:.2f}]"
+                        f"{located.point.y:.3f}) drifted {norm_drift:.3f} > "
+                        f"{effective_max_drift:.3f}]"
                     ),
                     latency_ms=located.latency_ms,
                 )
@@ -244,6 +261,7 @@ class AsyncPrimitives:
         button: MouseButton = "left",
         clicks: int = 1,
         hint: NormalizedPoint | None = None,
+        hint_box: NormalizedBox | None = None,
         screenshot: Screenshot | None = None,
         verify_change: bool = False,
         dry_run: bool | None = None,
@@ -276,6 +294,7 @@ class AsyncPrimitives:
                 action_name=kind,
                 screenshot=before,
                 hint=hint,
+                hint_box=hint_box,
             )
             ground_ms = (
                 (time.perf_counter() - ground_start) * 1000.0
@@ -372,6 +391,7 @@ class AsyncPrimitives:
         target: str | NormalizedPoint,
         *,
         hint: NormalizedPoint | None = None,
+        hint_box: NormalizedBox | None = None,
         screenshot: Screenshot | None = None,
         verify_change: bool = False,
         dry_run: bool | None = None,
@@ -383,6 +403,7 @@ class AsyncPrimitives:
             button="left",
             clicks=2,
             hint=hint,
+            hint_box=hint_box,
             screenshot=screenshot,
             verify_change=verify_change,
             dry_run=dry_run,
@@ -394,6 +415,7 @@ class AsyncPrimitives:
         target: str | NormalizedPoint,
         *,
         hint: NormalizedPoint | None = None,
+        hint_box: NormalizedBox | None = None,
         screenshot: Screenshot | None = None,
         verify_change: bool = False,
         dry_run: bool | None = None,
@@ -405,6 +427,7 @@ class AsyncPrimitives:
             button="right",
             clicks=1,
             hint=hint,
+            hint_box=hint_box,
             screenshot=screenshot,
             verify_change=verify_change,
             dry_run=dry_run,
@@ -504,6 +527,7 @@ class AsyncPrimitives:
         target: str | NormalizedPoint | None = None,
         delta_x: int = 0,
         hint: NormalizedPoint | None = None,
+        hint_box: NormalizedBox | None = None,
         screenshot: Screenshot | None = None,
         dry_run: bool | None = None,
         record_trace: bool = True,
@@ -522,7 +546,7 @@ class AsyncPrimitives:
             if target is not None:
                 ground_start = time.perf_counter()
                 located, target_desc = await self._resolve_target(
-                    target, action_name="scroll", screenshot=before, hint=hint
+                    target, action_name="scroll", screenshot=before, hint=hint, hint_box=hint_box
                 )
                 ground_ms = (
                     (time.perf_counter() - ground_start) * 1000.0
@@ -590,6 +614,7 @@ class AsyncPrimitives:
         *,
         target: str | NormalizedPoint | None = None,
         hint: NormalizedPoint | None = None,
+        hint_box: NormalizedBox | None = None,
         screenshot: Screenshot | None = None,
         paste: bool = False,
         interval_s: float = 0.0,
@@ -615,6 +640,7 @@ class AsyncPrimitives:
                 click_res = await self.click(
                     target,
                     hint=hint,
+                    hint_box=hint_box,
                     screenshot=screenshot,
                     dry_run=is_dry_run,
                     record_trace=record_trace,

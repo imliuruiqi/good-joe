@@ -22,14 +22,20 @@ from iris.core.config import IrisConfig
 from iris.core.errors import DriverError, GroundingError
 from iris.core.types import (
     ActionResult,
+    GroundingResult,
+    NormalizedBox,
     NormalizedPoint,
     PlannedAction,
+    QueuedAction,
+    Screenshot,
     StepRecord,
     TaskResult,
     TokenUsage,
     TraceEvent,
 )
 from iris.engine.agent import AsyncAgent
+from iris.engine.diff import compare_screenshots
+from iris.engine.primitives import AsyncPrimitives
 from iris.grounders import MolmoPointHttpGrounder, OpenAIVisionGrounder
 from iris.trace import LocalArtifactTracer, load_trace_events, make_run_name
 from tests.unit.conftest import DriverFactory, GrounderFactory, VisionFactory, make_screenshot
@@ -204,3 +210,132 @@ def test_parse_extract_fields_cross_shell_formats() -> None:
         _parse_extract_fields("answer_only")
     with pytest.raises(ValueError):
         _parse_extract_fields("{}")
+
+
+def test_grid_diff_catches_remote_small_change_on_4k() -> None:
+    img_before = Image.new("RGB", (3840, 2160), (20, 20, 20))
+    img_after = img_before.copy()
+    # Draw a small ~120x60 digit update in the top-left Calculator display area (far from keypad)
+    for x in range(180, 300):
+        for y in range(300, 360):
+            img_after.putpixel((x, y), (240, 240, 240))
+
+    shot_before = Screenshot.from_pil(img_before)
+    shot_after = Screenshot.from_pil(img_after)
+    # Click happened far away on the keypad (y=0.44 -> y=950px, outside 360px ROI)
+    diff = compare_screenshots(
+        shot_before,
+        shot_after,
+        focus_point=NormalizedPoint(x=0.16, y=0.44),
+    )
+    assert diff.changed is True
+    assert diff.changed_ratio < 0.001
+    assert diff.max_tile_changed_ratio is not None
+    assert diff.max_tile_changed_ratio >= 0.005
+
+    same_diff = compare_screenshots(shot_before, shot_before)
+    assert same_diff.changed is False
+
+
+@pytest.mark.asyncio
+async def test_box_aware_drift_guard_catches_sibling_button_miss(
+    make_driver: DriverFactory,
+    make_grounder: GrounderFactory,
+) -> None:
+    shot = make_screenshot()
+    driver = make_driver([shot])
+    # Reproduce Step 7: Backspace box at right column, Grounder drifted 0.0815 left onto CE
+    box = NormalizedBox(x1=0.141, y1=0.228, x2=0.181, y2=0.264)
+    grounder = make_grounder(point=NormalizedPoint(x=0.0795, y=0.2427))
+    primitives = AsyncPrimitives(driver=driver, grounder=grounder)
+
+    res = await primitives.click(
+        "Backspace button",
+        hint=box.center,
+        hint_box=box,
+        screenshot=shot,
+    )
+    assert res.grounding_source == "direct"
+    assert res.point == box.center
+    assert "drift_guard" in str(res.details.get("grounder_raw_text", ""))
+
+    # Grounder inside the box should be trusted as "model"
+    good_grounder = make_grounder(point=NormalizedPoint(x=0.162, y=0.245))
+    primitives_ok = AsyncPrimitives(driver=driver, grounder=good_grounder)
+    res_ok = await primitives_ok.click(
+        "Backspace button",
+        hint=box.center,
+        hint_box=box,
+        screenshot=shot,
+    )
+    assert res_ok.grounding_source == "model"
+    assert res_ok.point == NormalizedPoint(x=0.162, y=0.245)
+
+
+@pytest.mark.asyncio
+async def test_multi_action_batch_and_extract_trace_accounting(
+    tmp_path: Path,
+    make_driver: DriverFactory,
+    make_grounder: GrounderFactory,
+    make_vision: VisionFactory,
+) -> None:
+    class CalcAnswer(BaseModel):
+        answer: int
+
+    shots = [make_screenshot(color=(i * 20, i * 20, i * 20)) for i in range(10)]
+    driver = make_driver(shots)
+    grounder = make_grounder()
+    grounder.locate.side_effect = [
+        GroundingResult(point=NormalizedPoint(x=0.1, y=0.4), source="model"),
+        GroundingResult(point=NormalizedPoint(x=0.2, y=0.4), source="model"),
+        GroundingResult(point=NormalizedPoint(x=0.1, y=0.4), source="model"),
+        GroundingResult(point=NormalizedPoint(x=0.2, y=0.5), source="model"),
+    ]
+    vision = make_vision(
+        plans=[
+            PlannedAction(
+                action="click",
+                reasoning="Compute 5 + 5 in one batch",
+                target_description="5",
+                usage=TokenUsage(input_tokens=100, output_tokens=20),
+                follow_up_actions=[
+                    QueuedAction(action="click", target_description="+"),
+                    QueuedAction(action="click", target_description="5"),
+                    QueuedAction(action="click", target_description="="),
+                ],
+            ),
+            PlannedAction(
+                action="finish",
+                reasoning="Display shows 10",
+                final_answer="10",
+                usage=TokenUsage(input_tokens=100, output_tokens=10),
+            ),
+        ]
+    )
+    vision.extract.return_value = CalcAnswer(answer=10)
+    vision.last_usage = TokenUsage(input_tokens=50, output_tokens=15)
+
+    tracer = LocalArtifactTracer(tmp_path / "traces", run_name="batch_run", async_writes=False)
+    live_steps: list[StepRecord] = []
+    agent = AsyncAgent(driver=driver, grounder=grounder, vision=vision, tracer=tracer)
+    res = await agent.act(
+        "calculate 5 + 5",
+        output_schema=CalcAnswer,
+        on_step=live_steps.append,
+    )
+
+    assert res.succeeded is True
+    assert isinstance(res.output, CalcAnswer)
+    assert res.output.answer == 10
+    # 4 actions executed from only 2 planner calls (batch + finish)!
+    assert len(res.steps) == 4
+    assert len(live_steps) == 4
+    assert vision.plan_step.await_count == 2
+    assert res.total_usage.input_tokens == 250
+    assert res.total_usage.output_tokens == 45
+
+    events = load_trace_events(tracer.run_dir)
+    assert [e.kind for e in events] == ["click", "click", "click", "click", "finish", "extract"]
+    assert [e.step for e in events] == [1, 2, 3, 4, 5, 6]
+    assert events[-1].goal == "calculate 5 + 5"
+    assert events[-1].timings is not None

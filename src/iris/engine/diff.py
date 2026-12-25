@@ -21,19 +21,40 @@ class ScreenDiff:
     changed_ratio: float
     mean_abs_diff: float
     roi_changed_ratio: float | None = None
+    max_tile_changed_ratio: float | None = None
 
 
-def _compute_gray_diff_ratio(
+def _compute_gray_diff_mask(
     rgb_a: NDArray[np.uint8],
     rgb_b: NDArray[np.uint8],
     pixel_diff_threshold: int,
-) -> tuple[float, float]:
+) -> tuple[NDArray[np.bool_], float, float]:
     gray_a = cv2.cvtColor(rgb_a, cv2.COLOR_RGB2GRAY)
     gray_b = cv2.cvtColor(rgb_b, cv2.COLOR_RGB2GRAY)
     abs_diff = cv2.absdiff(gray_a, gray_b)
-    changed_pixels = int(np.count_nonzero(abs_diff >= pixel_diff_threshold))
+    mask: NDArray[np.bool_] = abs_diff >= pixel_diff_threshold
+    changed_pixels = int(np.count_nonzero(mask))
     total_pixels = int(abs_diff.size)
-    return changed_pixels / float(max(total_pixels, 1)), float(np.mean(abs_diff))
+    return mask, changed_pixels / float(max(total_pixels, 1)), float(np.mean(abs_diff))
+
+
+def _compute_max_tile_changed_ratio(
+    mask: NDArray[np.bool_],
+    cols: int,
+    rows: int,
+) -> float:
+    h, w = mask.shape[:2]
+    eff_rows = min(max(1, rows), h)
+    eff_cols = min(max(1, cols), w)
+    crop_h = (h // eff_rows) * eff_rows
+    crop_w = (w // eff_cols) * eff_cols
+    if crop_h <= 0 or crop_w <= 0:
+        return float(np.mean(mask))
+    tiles = mask[:crop_h, :crop_w].reshape(
+        eff_rows, crop_h // eff_rows, eff_cols, crop_w // eff_cols
+    )
+    tile_ratios = tiles.mean(axis=(1, 3))
+    return float(tile_ratios.max())
 
 
 def compare_screenshots(
@@ -46,12 +67,15 @@ def compare_screenshots(
     focus_point: NormalizedPoint | None = None,
     roi_radius_px: int = 360,
     roi_changed_ratio_threshold: float = 0.002,
+    tile_grid: tuple[int, int] = (10, 6),
+    tile_changed_ratio_threshold: float = 0.005,
 ) -> ScreenDiff:
-    """Compare two screenshots using downsampled full-frame diff + optional native-res local ROI.
+    """Compare two screenshots using downsampled full-frame, grid-tile, and optional local ROI diff.
 
     Uses OpenCV `INTER_AREA` directly on RGB NumPy arrays (~8x faster than PIL on 4K frames).
-    Passing `focus_point` also inspects a native-resolution local window around the interacted
-    element in ~2ms, eliminating false-negative `screen_changed=False` readings on 4K displays.
+    In addition to global ratio and optional `focus_point` native-resolution ROI, a fast
+    `tile_grid` (default 10x6) max-tile check catches localized UI updates far away from the
+    clicked button (e.g. a calculator display, status bar, or form validation message on 4K).
     """
     arr_before = before.to_rgb_array()
     arr_after = after.to_rgb_array()
@@ -68,8 +92,11 @@ def compare_screenshots(
         NDArray[np.uint8],
         cv2.resize(arr_after, (target_w, target_h), interpolation=cv2.INTER_AREA),
     )
-    changed_ratio, mean_abs = _compute_gray_diff_ratio(
+    small_mask, changed_ratio, mean_abs = _compute_gray_diff_mask(
         small_before, small_after, pixel_diff_threshold
+    )
+    max_tile_changed_ratio = _compute_max_tile_changed_ratio(
+        small_mask, tile_grid[0], tile_grid[1]
     )
 
     roi_changed_ratio: float | None = None
@@ -80,18 +107,21 @@ def compare_screenshots(
         right = min(w, px.x + roi_radius_px)
         bottom = min(h, px.y + roi_radius_px)
         if right > left and bottom > top:
-            roi_changed_ratio, _ = _compute_gray_diff_ratio(
+            _, roi_changed_ratio, _ = _compute_gray_diff_mask(
                 arr_before[top:bottom, left:right],
                 arr_after[top:bottom, left:right],
                 pixel_diff_threshold,
             )
 
-    changed = changed_ratio >= changed_ratio_threshold or (
-        roi_changed_ratio is not None and roi_changed_ratio >= roi_changed_ratio_threshold
+    changed = (
+        changed_ratio >= changed_ratio_threshold
+        or max_tile_changed_ratio >= tile_changed_ratio_threshold
+        or (roi_changed_ratio is not None and roi_changed_ratio >= roi_changed_ratio_threshold)
     )
     return ScreenDiff(
         changed=changed,
         changed_ratio=changed_ratio,
         mean_abs_diff=mean_abs,
         roi_changed_ratio=roi_changed_ratio,
+        max_tile_changed_ratio=max_tile_changed_ratio,
     )

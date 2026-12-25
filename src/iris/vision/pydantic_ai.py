@@ -14,10 +14,12 @@ from pydantic_ai.settings import ModelSettings
 from iris.core.errors import IrisError, VisionError
 from iris.core.geometry import clamp01
 from iris.core.types import (
+    BatchActionKind,
     NormalizedBox,
     NormalizedPoint,
     PlannedAction,
     PlannedActionKind,
+    QueuedAction,
     Screenshot,
     StepRecord,
     TokenUsage,
@@ -52,6 +54,19 @@ class _Box1000(BaseModel):
         return NormalizedBox(x1=x1, y1=y1, x2=x2, y2=y2)
 
 
+class _QueuedActionOutput(BaseModel):
+    """LLM-facing schema for an optional sequential follow-up action in the same turn."""
+
+    action: BatchActionKind
+    target_description: str | None = None
+    target_box: _Box1000 | None = None
+    text: str | None = None
+    keys: list[str] = Field(default_factory=list)
+    scroll_delta_y: int = 0
+    wait_seconds: float = Field(default=1.0, ge=0.0)
+    expected_outcome: str | None = None
+
+
 class _PlannedActionOutput(BaseModel):
     """LLM-facing schema emitted by the planner (keeps internal telemetry fields hidden)."""
 
@@ -68,6 +83,7 @@ class _PlannedActionOutput(BaseModel):
     wait_seconds: float = Field(default=1.0, ge=0.0)
     expected_outcome: str | None = None
     final_answer: str | None = None
+    follow_up_actions: list[_QueuedActionOutput] = Field(default_factory=list)
 
 
 _SEE_INSTRUCTIONS = (
@@ -103,7 +119,13 @@ _PLAN_INSTRUCTIONS = (
     "5. If the previous step failed or was not verified (no screen change), set `reflection` "
     "explaining why it did not take effect and adapt your approach instead of repeating it.\n"
     "6. If the goal is already accomplished, emit action='finish' with `final_answer`.\n"
-    "7. If the goal is genuinely impossible or blocked, emit action='fail' with `reasoning`."
+    "7. If the goal is genuinely impossible or blocked, emit action='fail' with `reasoning`.\n"
+    "8. Batching (`follow_up_actions`): When multiple consecutive actions operate on currently "
+    "visible, static controls on the SAME screen without opening a new page, menu, or window "
+    "(e.g., filling multiple form inputs and clicking Submit, or pressing a sequence of keypad "
+    "buttons like 5, +, 5, =), you MAY include up to 4 additional actions in `follow_up_actions` "
+    "to execute sequentially in one turn. NEVER batch actions that depend on a new screen, "
+    "dropdown, or window loading first."
 )
 
 _VERIFY_INSTRUCTIONS = (
@@ -299,6 +321,26 @@ class PydanticAIVisionProvider:
                 else None
             )
             coarse_point: NormalizedPoint | None = target_box.center if target_box else None
+            follow_ups = [
+                QueuedAction(
+                    action=sub.action,
+                    target_description=sub.target_description,
+                    target_box=(
+                        sub.target_box.to_normalized_box() if sub.target_box is not None else None
+                    ),
+                    coarse_point=(
+                        sub.target_box.to_normalized_box().center
+                        if sub.target_box is not None
+                        else None
+                    ),
+                    text=sub.text,
+                    keys=sub.keys,
+                    scroll_delta_y=sub.scroll_delta_y,
+                    wait_seconds=sub.wait_seconds,
+                    expected_outcome=sub.expected_outcome,
+                )
+                for sub in out.follow_up_actions[:4]
+            ]
             return PlannedAction(
                 action=out.action,
                 reasoning=out.reasoning,
@@ -314,6 +356,7 @@ class PydanticAIVisionProvider:
                 wait_seconds=out.wait_seconds,
                 expected_outcome=out.expected_outcome,
                 final_answer=out.final_answer,
+                follow_up_actions=follow_ups,
                 usage=usage,
             )
         except IrisError:
