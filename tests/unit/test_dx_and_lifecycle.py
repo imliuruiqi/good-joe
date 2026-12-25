@@ -18,6 +18,7 @@ from iris.cli._format import (
     render_trace_list,
 )
 from iris.cli.app import _parse_extract_fields
+from iris.cli.install_agent import install_agent_integration
 from iris.core.config import IrisConfig
 from iris.core.errors import DriverError, GroundingError
 from iris.core.types import (
@@ -339,3 +340,33 @@ async def test_multi_action_batch_and_extract_trace_accounting(
     assert [e.step for e in events] == [1, 2, 3, 4, 5, 6]
     assert events[-1].goal == "calculate 5 + 5"
     assert events[-1].timings is not None
+
+
+def test_install_agent_integration_merges_mcp_and_copies_skill(tmp_path: Path) -> None:
+    import json
+
+    fake_home = tmp_path / "home"
+    mcp_cfg = fake_home / ".gemini" / "config" / "mcp_config.json"
+    mcp_cfg.parent.mkdir(parents=True, exist_ok=True)
+    mcp_cfg.write_text(
+        json.dumps({"mcpServers": {"existing": {"command": "echo"}}}),
+        encoding="utf-8",
+    )
+
+    # Dry-run should not write skill directory or alter mcp_config.json
+    dry = install_agent_integration("antigravity", home_dir=fake_home, dry_run=True)
+    assert dry["dry_run"] is True
+    assert not (fake_home / ".gemini" / "config" / "skills" / "iris-gui").exists()
+
+    res = install_agent_integration("antigravity", home_dir=fake_home)
+    assert res["targets"]["antigravity"]["skill_status"] == "installed"
+    assert res["targets"]["antigravity"]["mcp_status"] == "added"
+    assert (fake_home / ".gemini" / "config" / "skills" / "iris-gui" / "SKILL.md").is_file()
+    assert (
+        fake_home / ".gemini" / "config" / "skills" / "iris-gui" / "references" / "setup.md"
+    ).is_file()
+
+    merged = json.loads(mcp_cfg.read_text(encoding="utf-8"))
+    assert "existing" in merged["mcpServers"]
+    assert merged["mcpServers"]["iris"]["command"] == "uv"
+    assert "mcp" in merged["mcpServers"]["iris"]["args"]

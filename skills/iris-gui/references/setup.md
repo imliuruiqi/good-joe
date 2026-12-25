@@ -6,7 +6,26 @@ This guide covers adding the `iris-gui` skill and registering the **Iris MCP Ser
 
 ---
 
-## 1. Install the `iris-gui` Skill
+## 0. One-Command / One-Sentence Install (Fastest)
+
+Run a single command (or simply ask your agent: *"Run `uv run --directory E:/projects/iris iris install-agent antigravity` to install Iris"*):
+
+```bash
+# Antigravity (installs ~/.gemini/config/skills/iris-gui + merges ~/.gemini/config/mcp_config.json)
+uv run --directory E:/projects/iris iris install-agent antigravity
+
+# Claude Code / Cursor / All at once
+uv run --directory E:/projects/iris iris install-agent claude
+uv run --directory E:/projects/iris iris install-agent cursor
+uv run --directory E:/projects/iris iris install-agent all
+
+# Android ADB variant (registers separate `iris-android` MCP server)
+uv run --directory E:/projects/iris iris install-agent antigravity --name iris-android --driver android --adb-port 5038 --no-grounder
+```
+
+---
+
+## 1. Manual Skill Installation (Optional)
 
 Copy (or symlink) the `skills/iris-gui/` folder into your agent's skill directory:
 

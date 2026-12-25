@@ -88,10 +88,11 @@ Iris ships a built-in **MCP v2** server exposing **19 native tools**:
 - **Autonomous Loop**: `iris_act` (with optional `expect` & `dry_run`)
 
 ```bash
-# Claude Code one-liner (Windows Desktop)
-claude mcp add iris -- uv run --directory e:/projects/iris iris mcp
+# One-command setup (installs iris-gui Skill + registers MCP Server automatically)
+uv run iris install-agent antigravity      # or: claude | cursor | all
 
-# Antigravity / Cursor / Claude Desktop (mcp_config.json)
+# Claude Code MCP one-liner
+claude mcp add iris -- uv run --directory e:/projects/iris iris mcp
 ```
 
 ```json

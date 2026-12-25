@@ -24,6 +24,7 @@ from iris.cli._format import (
     render_run_header,
     render_task_result,
 )
+from iris.cli.install_agent import AgentTarget, install_agent_integration
 from iris.cli.trace import trace_app
 from iris.core.config import DriverKind, GrounderKind, IrisConfig, OpenAIGrounderPreset
 from iris.core.errors import IrisError, VisionError
@@ -714,18 +715,19 @@ def serve_molmo(
         ),
     ] = None,
     profile: Annotated[
-        str,
+        str | None,
         typer.Option(
             "--profile",
             "-P",
             help=(
-                "Preset profile: 'balanced' (~7.3GB VRAM, ~506ms), "
+                "Preset profile (default: IRIS_MOLMO_PROFILE or 'turbo'): "
+                "'balanced' (~7.3GB VRAM, ~506ms), "
                 "'fast' (16GB+ GPU, ~435ms), "
                 "'turbo' (16GB+ GPU, ~435ms cold / ~244ms warm), "
                 "or 'fp8' (Linux/WSL2, 6.7px precision)."
             ),
         ),
-    ] = "balanced",
+    ] = None,
     host: Annotated[str, typer.Option("--host", help="Bind host address.")] = "127.0.0.1",
     port: Annotated[int, typer.Option("--port", "-p", help="Bind TCP port.")] = 8000,
     load_in_4bit: Annotated[
@@ -795,10 +797,12 @@ def serve_molmo(
 ) -> None:
     """Start the native local MolmoPoint-GUI-8B HTTP grounding server (Windows & Linux)."""
     with _cli_guard():
-        if profile not in MOLMO_PROFILES:
+        cfg = _load_config()
+        raw_profile = profile if profile is not None else cfg.molmo_profile
+        if raw_profile not in MOLMO_PROFILES:
             valid = ", ".join(MOLMO_PROFILES)
             raise typer.BadParameter(f"Must be one of: {valid}", param_hint="--profile")
-        resolved_profile: MolmoProfile = profile
+        resolved_profile: MolmoProfile = raw_profile
 
         resolved_qb: QuantBackend | None = None
         if quant_backend is not None:
@@ -819,7 +823,6 @@ def serve_molmo(
             quant_backend=resolved_qb,
             compile_model=compile_model,
         )
-        cfg = _load_config()
         resolved_model = model_path or cfg.molmo_model_path
         run_molmo_server(
             model_path=resolved_model,
@@ -908,4 +911,60 @@ def mcp_cmd(
             cache_dir=cache_dir,
             trace_dir=trace_dir,
             dry_run=dry_run,
+        )
+
+
+@app.command("install-agent")
+def install_agent_cmd(
+    target: Annotated[
+        AgentTarget,
+        typer.Argument(help="Target agent: antigravity | claude | cursor | all."),
+    ] = "antigravity",
+    server_name: Annotated[
+        str,
+        typer.Option("--name", help="MCP server key name in mcp_config.json (default: iris)."),
+    ] = "iris",
+    driver: DriverOpt = None,
+    adb_port: AdbPortOpt = None,
+    no_grounder: Annotated[
+        bool,
+        typer.Option("--no-grounder", help="Register MCP server in zero-VRAM --no-grounder mode."),
+    ] = False,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help="Preview files that would be written without modifying."),
+    ] = False,
+    repo_dir: Annotated[
+        Path | None,
+        typer.Option("--repo-dir", help="Path to Iris repository (auto-detected by default)."),
+    ] = None,
+    json_output: JsonOpt = False,
+) -> None:
+    """One-command setup: install the `iris-gui` Skill and register Iris MCP for an AI agent."""
+    with _cli_guard(json_output=json_output):
+        payload = install_agent_integration(
+            target,
+            repo_dir=repo_dir,
+            server_name=server_name,
+            driver=driver,
+            adb_port=adb_port,
+            no_grounder=no_grounder,
+            dry_run=dry_run,
+        )
+        summary_parts: list[str] = []
+        for name, info in payload["targets"].items():
+            mcp_note = (
+                f"MCP {info['mcp_status']} ({info['mcp_config_path']})"
+                if "mcp_status" in info
+                else f"Run: {info['mcp_command']}"
+            )
+            summary_parts.append(
+                f"[bold cyan]{name}[/bold cyan]: skill {info['skill_status']} "
+                f"({info['skill_path']}); {mcp_note}"
+            )
+        prefix = "[yellow][DRY RUN][/yellow] " if dry_run else "[bold green]OK[/bold green] "
+        render_kv_result(
+            payload,
+            summary_line=prefix + " | ".join(summary_parts),
+            json_output=json_output,
         )
