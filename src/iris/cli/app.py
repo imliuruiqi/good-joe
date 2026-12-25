@@ -80,6 +80,10 @@ AdbSerialOpt = Annotated[
     str | None,
     typer.Option("--adb-serial", help="Android device serial for --driver android."),
 ]
+AdbPortOpt = Annotated[
+    int | None,
+    typer.Option("--adb-port", help="Custom ADB server port (e.g. 5038 if 5037 is occupied)."),
+]
 DryRunOpt = Annotated[
     bool,
     typer.Option("--dry-run", help="Simulate actions (Plan + Ground + Trace) without injecting."),
@@ -120,6 +124,7 @@ def _resolve_session_kwargs(
     grounder_preset: OpenAIGrounderPreset | None = None,
     driver_kind: DriverKind | None = None,
     adb_serial: str | None = None,
+    adb_port: int | None = None,
     dry_run: bool = False,
     vision: str | None = None,
     cache_dir: Path | None = None,
@@ -133,6 +138,8 @@ def _resolve_session_kwargs(
         updates["driver_kind"] = driver_kind
     if adb_serial is not None:
         updates["adb_serial"] = adb_serial
+    if adb_port is not None:
+        updates["adb_server_port"] = adb_port
     if grounder_kind is not None:
         updates["grounder_kind"] = grounder_kind
     if dry_run:
@@ -230,12 +237,17 @@ def screenshot(
     out: Annotated[Path, typer.Option("--out", "-o", help="Output PNG path.")] = Path("screen.png"),
     driver: DriverOpt = None,
     adb_serial: AdbSerialOpt = None,
+    adb_port: AdbPortOpt = None,
     json_output: JsonOpt = False,
 ) -> None:
     """Capture the active display screenshot to a PNG file."""
     with _cli_guard(json_output=json_output):
         with (
-            Iris(**_resolve_session_kwargs(driver_kind=driver, adb_serial=adb_serial)) as client,
+            Iris(
+                **_resolve_session_kwargs(
+                    driver_kind=driver, adb_serial=adb_serial, adb_port=adb_port
+                )
+            ) as client,
             live_status("Capturing screenshot...", json_output=json_output),
         ):
             shot = client.screenshot()
@@ -322,6 +334,7 @@ def click(
     grounder_url: GrounderUrlOpt = None,
     driver: DriverOpt = None,
     adb_serial: AdbSerialOpt = None,
+    adb_port: AdbPortOpt = None,
     cache_dir: CacheDirOpt = None,
     trace_dir: TraceDirOpt = None,
     json_output: JsonOpt = False,
@@ -335,6 +348,7 @@ def click(
                 grounder_url=grounder_url,
                 driver_kind=driver,
                 adb_serial=adb_serial,
+                adb_port=adb_port,
                 dry_run=dry_run,
                 cache_dir=cache_dir,
                 trace_dir=trace_dir,
@@ -570,6 +584,7 @@ def act(
     grounder_preset: GrounderPresetOpt = None,
     driver: DriverOpt = None,
     adb_serial: AdbSerialOpt = None,
+    adb_port: AdbPortOpt = None,
     use_grounder: Annotated[
         bool,
         typer.Option(
@@ -637,6 +652,7 @@ def act(
             grounder_preset=grounder_preset,
             driver_kind=driver,
             adb_serial=adb_serial,
+            adb_port=adb_port,
             dry_run=dry_run,
             vision=vision,
             cache_dir=cache_dir,

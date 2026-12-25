@@ -124,6 +124,8 @@ async def test_mcp_server_tool_calls_end_to_end(
     info = _extract_json_result(await server.call_tool("iris_display_info", {}))
     assert info["display"]["width"] == 800
     assert info["display"]["height"] == 600
+    assert info["grounder_configured"] is True
+    assert info["vision_configured"] is True
 
     # 2. screenshot -> ImageContent (JPEG)
     shot_res = await server.call_tool("iris_screenshot", {"max_size": 400, "quality": 80})

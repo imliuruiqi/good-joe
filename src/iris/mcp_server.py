@@ -16,6 +16,7 @@ from mcp.server.mcpserver import Image as MCPImage
 from mcp.server.mcpserver import MCPServer
 from pydantic import BaseModel, create_model
 
+from iris.cache.experience import LocalExperienceStore
 from iris.core.config import DriverKind, GrounderKind, IrisConfig, OpenAIGrounderPreset
 from iris.core.geometry import normalized_to_display_pixel
 from iris.core.types import MouseButton, NormalizedPoint
@@ -150,10 +151,14 @@ def create_mcp_server(
             "Pure-vision, local-first GUI automation server for Windows desktop and Android ADB."
         ),
         instructions=(
-            "Use iris_screenshot to inspect the screen, iris_ground to locate targets, "
-            "and iris_click / iris_type_text / iris_press / iris_scroll / iris_drag to act. "
-            "Prefer natural-language target descriptions (routed to the dedicated Grounder) "
-            "or normalized [0.0, 1.0] coordinates."
+            "Call iris_display_info once to check active driver, resolution, and whether a "
+            "dedicated Grounder or Vision model is configured. Use iris_screenshot to observe "
+            "the screen before acting. Prefer natural-language `target` descriptions when a "
+            "Grounder is available, or pass normalized [0.0, 1.0] `(x, y)` coordinates directly "
+            "(works with zero GPU/API key). On Android, ALWAYS use iris_scroll (delta_y < 0 down, "
+            "delta_y > 0 up) instead of iris_drag for scrolling lists/feeds to avoid triggering "
+            "the OS bottom Home gesture. Use dry_run=True to preview risky actions, and never "
+            "execute destructive, account-modifying, or financial actions without user approval."
         ),
         version="0.1.0",
     )
@@ -168,6 +173,8 @@ def create_mcp_server(
         payload: dict[str, Any] = {
             "driver": type(engine.driver).__name__,
             "dry_run": engine.dry_run,
+            "grounder_configured": engine.grounder is not None,
+            "vision_configured": engine.vision is not None,
             "display": display.model_dump(mode="json"),
         }
         if isinstance(engine.driver, AndroidDriver):
@@ -426,11 +433,17 @@ def create_mcp_server(
         dry_run: bool | None = None,
     ) -> dict[str, Any]:
         engine = _get_primitives()
+        exp_store = (
+            LocalExperienceStore(engine.config.experience_dir)
+            if engine.config.experience_dir is not None
+            else None
+        )
         agent = AsyncAgent(
             driver=engine.driver,
             grounder=engine.grounder,
             vision=engine.vision,
             tracer=engine.tracer,
+            experience_store=exp_store,
             config=engine.config,
         )
         schema = build_dynamic_extract_schema(output_fields) if output_fields else None

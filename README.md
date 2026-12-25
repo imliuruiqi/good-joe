@@ -87,6 +87,13 @@ Iris ships a built-in **MCP v2** server exposing **19 native tools**:
 - **App Lifecycle**: `iris_launch_app`, `iris_focus_window`, `iris_process_alive`, `iris_close_app`
 - **Autonomous Loop**: `iris_act` (with optional `expect` & `dry_run`)
 
+```bash
+# Claude Code one-liner (Windows Desktop)
+claude mcp add iris -- uv run --directory e:/projects/iris iris mcp
+
+# Antigravity / Cursor / Claude Desktop (mcp_config.json)
+```
+
 ```json
 {
   "mcpServers": {
@@ -98,7 +105,7 @@ Iris ships a built-in **MCP v2** server exposing **19 native tools**:
 }
 ```
 
-Pass `--driver android` (plus optional `--adb-port 5038` / `--no-grounder`) in `args` to control an Android phone/emulator over ADB, or `--dry-run` for safe simulation.
+Pass `--driver android` (plus optional `--adb-port 5038` / `--no-grounder`) in `args` to control an Android phone/emulator over ADB, or `--dry-run` for safe simulation. For full Agent Skill installation (`Antigravity`, `Claude Code`, `Cursor`) and troubleshooting, see [skills/iris-gui/SKILL.md](skills/iris-gui/SKILL.md) and [skills/iris-gui/references/setup.md](skills/iris-gui/references/setup.md).
 
 ## CLI Reference
 
@@ -110,7 +117,8 @@ uv run iris ground "the red SUBMIT button"               # Ground coordinates wi
 uv run iris click "the red SUBMIT button" --verify-change --cache-dir .iris_cache
 uv run iris type "你好Iris" --target "Name input field"
 uv run iris press "ctrl+s"                               # Or "back" / "home" on Android
-uv run iris act "Open Settings and open Battery" --driver android --expect "Battery page visible"
+uv run iris act "calculate 5 + 5 and get the answer" --extract-fields answer:int --json
+uv run iris act "Open Settings and open Battery" --driver android --adb-port 5038 --expect "Battery page visible" --json
 uv run iris trace list && uv run iris trace view         # Open offline Material Design 3 viewer
 uv run iris mcp --transport stdio                        # Start 19-tool MCP v2 server
 ```
