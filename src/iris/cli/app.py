@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import os
+import webbrowser
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -18,17 +20,20 @@ from iris.cli._format import (
     log_live_step,
     render_action_result,
     render_doctor,
+    render_kv_result,
+    render_run_header,
     render_task_result,
 )
 from iris.cli.trace import trace_app
 from iris.core.config import DriverKind, GrounderKind, IrisConfig, OpenAIGrounderPreset
-from iris.core.errors import VisionError
+from iris.core.errors import IrisError, VisionError
 from iris.core.geometry import normalized_to_display_pixel
 from iris.drivers import create_driver, list_adb_devices
 from iris.engine.sync import Agent, Iris, run_sync
 from iris.grounders import create_grounder
-from iris.mcp_server import McpTransport, run_mcp_server
+from iris.mcp_server import McpTransport, build_dynamic_extract_schema, run_mcp_server
 from iris.serving.molmo import QuantBackend, export_quantized_molmo, run_molmo_server
+from iris.trace import LocalArtifactTracer, make_run_name
 
 app = typer.Typer(
     name="iris",
@@ -218,14 +223,26 @@ def screenshot(
     out: Annotated[Path, typer.Option("--out", "-o", help="Output PNG path.")] = Path("screen.png"),
     driver: DriverOpt = None,
     adb_serial: AdbSerialOpt = None,
+    json_output: JsonOpt = False,
 ) -> None:
     """Capture the active display screenshot to a PNG file."""
-    with _cli_guard():
-        client = Iris(**_resolve_session_kwargs(driver_kind=driver, adb_serial=adb_serial))
-        shot = client.screenshot()
+    with _cli_guard(json_output=json_output):
+        with (
+            Iris(**_resolve_session_kwargs(driver_kind=driver, adb_serial=adb_serial)) as client,
+            live_status("Capturing screenshot...", json_output=json_output),
+        ):
+            shot = client.screenshot()
         out.parent.mkdir(parents=True, exist_ok=True)
-        shot.to_pil().save(out, format="PNG")
-        _echo_json({"saved": str(out), "width": shot.width, "height": shot.height})
+        shot.to_pil().save(out, format="PNG", compress_level=1)
+        payload = {"saved": str(out), "width": shot.width, "height": shot.height}
+        render_kv_result(
+            payload,
+            summary_line=(
+                f"[bold green]OK[/bold green] Saved [cyan]{out}[/cyan] "
+                f"[dim]({shot.width}×{shot.height})[/dim]"
+            ),
+            json_output=json_output,
+        )
 
 
 @app.command()
@@ -240,35 +257,46 @@ def ground(
     adb_serial: AdbSerialOpt = None,
     cache_dir: CacheDirOpt = None,
     trace_dir: TraceDirOpt = None,
+    json_output: JsonOpt = False,
 ) -> None:
-    """Locate a UI target and emit JSON coordinates without clicking."""
-    with _cli_guard():
-        client = Iris(
-            **_resolve_session_kwargs(
-                molmo_url=molmo_url,
-                grounder_kind=grounder_kind,
-                grounder_url=grounder_url,
-                grounder_model=grounder_model,
-                grounder_preset=grounder_preset,
-                driver_kind=driver,
-                adb_serial=adb_serial,
-                cache_dir=cache_dir,
-                trace_dir=trace_dir,
-                use_grounder=True,
-            )
-        )
-        shot = client.screenshot()
-        res = client.ground(target, screenshot=shot)
+    """Locate a UI target and emit coordinates without clicking."""
+    with _cli_guard(json_output=json_output):
+        with (
+            Iris(
+                **_resolve_session_kwargs(
+                    molmo_url=molmo_url,
+                    grounder_kind=grounder_kind,
+                    grounder_url=grounder_url,
+                    grounder_model=grounder_model,
+                    grounder_preset=grounder_preset,
+                    driver_kind=driver,
+                    adb_serial=adb_serial,
+                    cache_dir=cache_dir,
+                    trace_dir=trace_dir,
+                    use_grounder=True,
+                )
+            ) as client,
+            live_status(f"Grounding {target!r}...", json_output=json_output),
+        ):
+            shot = client.screenshot()
+            res = client.ground(target, screenshot=shot)
         px = normalized_to_display_pixel(res.point, shot.display)
-        _echo_json(
-            {
-                "target": target,
-                "normalized": res.point.model_dump(),
-                "pixel": px.model_dump(),
-                "source": res.source,
-                "confidence": res.confidence,
-                "latency_ms": round(res.latency_ms, 2),
-            }
+        payload = {
+            "target": target,
+            "normalized": res.point.model_dump(),
+            "pixel": px.model_dump(),
+            "source": res.source,
+            "confidence": res.confidence,
+            "latency_ms": round(res.latency_ms, 2),
+        }
+        render_kv_result(
+            payload,
+            summary_line=(
+                f"[bold green]OK[/bold green] [cyan]{target!r}[/cyan] -> "
+                f"norm=({res.point.x:.3f}, {res.point.y:.3f})  "
+                f"px=({px.x}, {px.y})  [dim]{res.source}, {res.latency_ms:.0f}ms[/dim]"
+            ),
+            json_output=json_output,
         )
 
 
@@ -481,10 +509,32 @@ def act(
         ),
     ] = True,
     max_steps: Annotated[int, typer.Option("--max-steps", help="Maximum autonomous steps.")] = 15,
+    thinking_budget: Annotated[
+        int | None,
+        typer.Option(
+            "--thinking-budget",
+            help="Override Vision Planner thinking token budget (default: 0).",
+        ),
+    ] = None,
     expect: Annotated[
         str | None,
         typer.Option("--expect", help="Post-act visual condition that must be true after finish."),
     ] = None,
+    extract_fields: Annotated[
+        str | None,
+        typer.Option(
+            "--extract-fields",
+            help='Optional JSON field schema to extract on finish, e.g. \'{"answer":"int"}\'.',
+        ),
+    ] = None,
+    run_name: Annotated[
+        str | None,
+        typer.Option("--run-name", help="Custom trace run folder name (default: timestamp+goal)."),
+    ] = None,
+    open_trace: Annotated[
+        bool,
+        typer.Option("--open-trace", help="Open the HTML trace report in browser when finished."),
+    ] = False,
     dry_run: DryRunOpt = False,
     cache_dir: CacheDirOpt = None,
     experience_dir: Annotated[
@@ -499,6 +549,18 @@ def act(
 ) -> None:
     """Autonomously execute a multi-step GUI goal using Dual-Model or Single-Model mode."""
     with _cli_guard(exit_code=2, json_output=json_output):
+        output_schema = None
+        if extract_fields is not None:
+            try:
+                parsed_fields = json.loads(extract_fields)
+                if not isinstance(parsed_fields, dict):
+                    raise ValueError("--extract-fields must be a JSON object")
+                output_schema = build_dynamic_extract_schema(
+                    {str(k): str(v) for k, v in parsed_fields.items()}
+                )
+            except Exception as exc:
+                raise IrisError(f"Invalid --extract-fields: {exc}") from exc
+
         kwargs = _resolve_session_kwargs(
             molmo_url=molmo_url,
             grounder_kind=grounder_kind,
@@ -514,20 +576,45 @@ def act(
             use_grounder=use_grounder,
             require_vision=True,
         )
+        cfg: IrisConfig = kwargs["config"]
+        if thinking_budget is not None:
+            cfg = cfg.model_copy(update={"vision_thinking_budget": thinking_budget})
+            kwargs["config"] = cfg
         if experience_dir is not None:
             kwargs["experience"] = experience_dir
-        with (
-            Agent(**kwargs) as agent,
-            live_status(f"Running goal: {goal!r}...", json_output=json_output),
-        ):
-            result = agent.act(
-                goal,
-                max_steps=max_steps,
+        if kwargs.get("tracer") is not None:
+            kwargs["trace_run_name"] = run_name or make_run_name(goal)
+
+        with Agent(**kwargs) as agent:
+            drv = agent.async_agent.primitives.driver
+            cap = getattr(drv, "capture_backend", None)
+            drv_label = f"{type(drv).__name__} ({cap})" if cap else type(drv).__name__
+            render_run_header(
+                command="act",
+                driver_label=drv_label,
+                vision_model=str(kwargs["vision"]),
+                thinking_budget=cfg.vision_thinking_budget,
+                grounder_label=(cfg.grounder_kind if use_grounder else "single-model"),
                 dry_run=dry_run,
-                expect=expect,
-                on_step=lambda rec: log_live_step(rec, json_output=json_output),
+                json_output=json_output,
             )
-        render_task_result(result, json_output=json_output)
+            with live_status(f"Running goal: {goal!r}...", json_output=json_output):
+                result = agent.act(
+                    goal,
+                    max_steps=max_steps,
+                    dry_run=dry_run,
+                    expect=expect,
+                    output_schema=output_schema,
+                    on_step=lambda rec: log_live_step(rec, json_output=json_output),
+                )
+            tracer = agent.async_agent.primitives.tracer
+            resolved_run_dir = tracer.run_dir if isinstance(tracer, LocalArtifactTracer) else None
+
+        render_task_result(result, trace_run_dir=resolved_run_dir, json_output=json_output)
+        if open_trace and resolved_run_dir is not None:
+            report_file = resolved_run_dir / "report.html"
+            if report_file.exists():
+                webbrowser.open(report_file.resolve().as_uri())
         if not result.succeeded:
             raise typer.Exit(code=1)
 

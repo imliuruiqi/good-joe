@@ -1,6 +1,6 @@
 """Tracing implementations, interactive HTML report viewer, Hub, and local trace server."""
 
-from iris.trace.local import LocalArtifactTracer, annotate_screenshot
+from iris.trace.local import LocalArtifactTracer, annotate_screenshot, make_run_name
 from iris.trace.noop import NoOpTracer
 from iris.trace.server import serve_traces, start_trace_server
 from iris.trace.viewer import (
@@ -23,6 +23,7 @@ __all__ = [
     "generate_trace_report",
     "list_trace_runs",
     "load_trace_events",
+    "make_run_name",
     "render_index_page",
     "render_viewer_shell",
     "serve_traces",

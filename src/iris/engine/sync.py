@@ -63,6 +63,7 @@ def build_primitives(
     vision: VisionProvider | str | Model | None = None,
     cache: ActionCache | Path | str | None = None,
     tracer: Tracer | Path | str | None = None,
+    trace_run_name: str | None = None,
     confirmation_hook: ConfirmationHook | None = None,
     config: IrisConfig | None = None,
 ) -> AsyncPrimitives:
@@ -98,6 +99,7 @@ def build_primitives(
     resolved_tracer: Tracer | None = (
         LocalArtifactTracer(
             tracer,
+            run_name=trace_run_name,
             max_image_size=resolved_config.trace.max_image_size,
             async_writes=resolved_config.trace.async_writes,
         )
@@ -122,6 +124,7 @@ def build_agent(
     vision: VisionProvider | str | Model | None = None,
     cache: ActionCache | Path | str | None = None,
     tracer: Tracer | Path | str | None = None,
+    trace_run_name: str | None = None,
     experience: ExperienceStore | Path | str | None = None,
     confirmation_hook: ConfirmationHook | None = None,
     config: IrisConfig | None = None,
@@ -134,6 +137,7 @@ def build_agent(
         vision=vision,
         cache=cache,
         tracer=tracer,
+        trace_run_name=trace_run_name,
         confirmation_hook=confirmation_hook,
         config=config,
     )
@@ -300,6 +304,7 @@ class Iris(_SyncEngineBase[AsyncPrimitives]):
         vision: VisionProvider | str | Model | None = None,
         cache: ActionCache | Path | str | None = None,
         tracer: Tracer | Path | str | None = None,
+        trace_run_name: str | None = None,
         confirmation_hook: ConfirmationHook | None = None,
         config: IrisConfig | None = None,
     ) -> None:
@@ -309,6 +314,7 @@ class Iris(_SyncEngineBase[AsyncPrimitives]):
             vision=vision,
             cache=cache,
             tracer=tracer,
+            trace_run_name=trace_run_name,
             confirmation_hook=confirmation_hook,
             config=config,
         )
@@ -330,6 +336,7 @@ class Agent(_SyncEngineBase[AsyncAgent]):
         vision: VisionProvider | str | Model | None = None,
         cache: ActionCache | Path | str | None = None,
         tracer: Tracer | Path | str | None = None,
+        trace_run_name: str | None = None,
         experience: ExperienceStore | Path | str | None = None,
         confirmation_hook: ConfirmationHook | None = None,
         config: IrisConfig | None = None,
@@ -341,6 +348,7 @@ class Agent(_SyncEngineBase[AsyncAgent]):
             vision=vision,
             cache=cache,
             tracer=tracer,
+            trace_run_name=trace_run_name,
             experience=experience,
             confirmation_hook=confirmation_hook,
             config=config,
@@ -367,6 +375,7 @@ class Agent(_SyncEngineBase[AsyncAgent]):
         raise_on_max_steps: bool = False,
         dry_run: bool | None = None,
         expect: str | None = None,
+        output_schema: type[BaseModel] | None = None,
         on_step: Callable[[StepRecord], None] | None = None,
     ) -> TaskResult:
         return run_sync(
@@ -377,6 +386,7 @@ class Agent(_SyncEngineBase[AsyncAgent]):
                 raise_on_max_steps=raise_on_max_steps,
                 dry_run=dry_run,
                 expect=expect,
+                output_schema=output_schema,
                 on_step=on_step,
             )
         )
@@ -539,6 +549,7 @@ def act(
     raise_on_max_steps: bool = False,
     dry_run: bool | None = None,
     expect: str | None = None,
+    output_schema: type[BaseModel] | None = None,
 ) -> TaskResult:
     """Run a fresh stateless `act()` task using the default configured session components."""
     session = get_default_session().async_engine
@@ -557,5 +568,6 @@ def act(
             raise_on_max_steps=raise_on_max_steps,
             dry_run=dry_run,
             expect=expect,
+            output_schema=output_schema,
         )
     )

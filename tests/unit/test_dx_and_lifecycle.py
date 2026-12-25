@@ -6,15 +6,18 @@ from pathlib import Path
 
 import pytest
 from PIL import Image
+from pydantic import BaseModel
 from pytest_mock import MockerFixture
 
 from iris.cli._format import (
     _error_hint,
     render_action_result,
     render_doctor,
+    render_run_header,
     render_task_result,
     render_trace_list,
 )
+from iris.core.config import IrisConfig
 from iris.core.errors import DriverError, GroundingError
 from iris.core.types import (
     ActionResult,
@@ -27,7 +30,7 @@ from iris.core.types import (
 )
 from iris.engine.agent import AsyncAgent
 from iris.grounders import MolmoPointHttpGrounder, OpenAIVisionGrounder
-from iris.trace import LocalArtifactTracer, load_trace_events
+from iris.trace import LocalArtifactTracer, load_trace_events, make_run_name
 from tests.unit.conftest import DriverFactory, GrounderFactory, VisionFactory, make_screenshot
 
 
@@ -146,3 +149,41 @@ def test_rich_cli_renderers_and_error_hints(mocker: MockerFixture) -> None:
 
     assert "--adb-port 5038" in (_error_hint(DriverError("Timed out running adb devices")) or "")
     assert "serve-molmo" in (_error_hint(GroundingError("MolmoPoint request failed")) or "")
+    render_run_header(
+        command="act",
+        driver_label="WindowsDriver (dxgi)",
+        vision_model="google:gemini-3.8-flash",
+        thinking_budget=0,
+        grounder_label="molmo",
+    )
+
+
+def test_default_thinking_budget_and_meaningful_run_name() -> None:
+    assert IrisConfig().vision_thinking_budget == 0
+    en_name = make_run_name("calculate 5 + 5 and get the answer")
+    assert en_name.endswith("_calculate-5-5-and-get-the-answer")
+    zh_name = make_run_name("打开设置并进入电池")
+    assert zh_name.endswith("_打开设置并进入电池")
+    assert make_run_name(None).startswith("run_")
+
+
+@pytest.mark.asyncio
+async def test_agent_act_with_output_schema_extracts_structured_result(
+    make_driver: DriverFactory,
+    make_grounder: GrounderFactory,
+    make_vision: VisionFactory,
+) -> None:
+    class CalcAnswer(BaseModel):
+        answer: int
+
+    driver = make_driver([make_screenshot()])
+    vision = make_vision(
+        plans=[PlannedAction(action="finish", reasoning="done", final_answer="The answer is 10")]
+    )
+    vision.extract.return_value = CalcAnswer(answer=10)
+
+    agent = AsyncAgent(driver=driver, grounder=make_grounder(), vision=vision)
+    res = await agent.act("calculate 5 + 5", output_schema=CalcAnswer)
+    assert res.succeeded is True
+    assert isinstance(res.output, CalcAnswer)
+    assert res.output.answer == 10

@@ -414,13 +414,15 @@ def create_mcp_server(
         name="iris_act",
         description=(
             "Autonomously execute a multi-step GUI goal using Iris's dual-model Observe -> Plan "
-            "-> Ground -> Act -> Verify loop. Optional `expect` asserts a post-condition."
+            "-> Ground -> Act -> Verify loop. Optional `expect` asserts a post-condition and "
+            "optional `output_fields` extracts structured JSON data upon completion."
         ),
     )
     async def iris_act(
         goal: str,
         max_steps: int = 15,
         expect: str | None = None,
+        output_fields: dict[str, str] | None = None,
         dry_run: bool | None = None,
     ) -> dict[str, Any]:
         engine = _get_primitives()
@@ -431,7 +433,14 @@ def create_mcp_server(
             tracer=engine.tracer,
             config=engine.config,
         )
-        result = await agent.act(goal, max_steps=max_steps, dry_run=dry_run, expect=expect)
+        schema = build_dynamic_extract_schema(output_fields) if output_fields else None
+        result = await agent.act(
+            goal,
+            max_steps=max_steps,
+            dry_run=dry_run,
+            expect=expect,
+            output_schema=schema,
+        )
         return result.model_dump(mode="json")
 
     return server

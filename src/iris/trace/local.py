@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import math
+import re
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
@@ -373,6 +374,26 @@ def annotate_screenshot(
     return canvas.convert("RGB")
 
 
+_SLUG_STRIP_RE = re.compile(r"[^a-zA-Z0-9\u4e00-\u9fff]+")
+
+
+def make_run_name(hint: str | None = None, *, max_slug_len: int = 40) -> str:
+    """Build a human-readable local-timestamped run directory name.
+
+    Example: `make_run_name("calculate 5 + 5 and get the answer")`
+    -> `"20261225_220810_calculate-5-5-and-get-the-answer"`.
+    """
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    if not hint:
+        return f"run_{ts}"
+    slug = _SLUG_STRIP_RE.sub("-", hint.strip().lower()).strip("-")
+    if not slug:
+        return f"run_{ts}"
+    if len(slug) > max_slug_len:
+        slug = slug[:max_slug_len].rstrip("-")
+    return f"{ts}_{slug}"
+
+
 class LocalArtifactTracer:
     """Writes `trace.jsonl`, clean raw & annotated PNGs, `report.html`, and `summary.md`."""
 
@@ -381,13 +402,14 @@ class LocalArtifactTracer:
         output_dir: Path | str,
         *,
         run_name: str | None = None,
+        run_hint: str | None = None,
         save_raw_screenshots: bool = True,
         auto_html_report: bool = True,
         max_image_size: int | None = None,
         async_writes: bool = False,
     ) -> None:
         base = Path(output_dir)
-        resolved_name = run_name or datetime.now(UTC).strftime("run_%Y%m%d_%H%M%S")
+        resolved_name = run_name or make_run_name(run_hint)
         self._run_dir = base / resolved_name
         self._save_raw = save_raw_screenshots
         self._auto_html = auto_html_report

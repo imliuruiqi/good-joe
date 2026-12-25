@@ -628,6 +628,7 @@ class AsyncAgent:
         raise_on_max_steps: bool = False,
         dry_run: bool | None = None,
         expect: str | None = None,
+        output_schema: type[BaseModel] | None = None,
         on_step: Callable[[StepRecord], None] | None = None,
     ) -> TaskResult:
         """Autonomously execute `goal` via Observe -> Plan -> Ground -> Act -> Verify loop.
@@ -720,16 +721,20 @@ class AsyncAgent:
                         ),
                         screenshot=before,
                     )
+                    extracted_output: Any = None
+                    if expect is not None and not is_dry_run:
+                        await self.expect(expect)
+                    if output_schema is not None and not is_dry_run:
+                        extracted_output = await self.extract(goal, schema=output_schema)
                     task_result = TaskResult(
                         goal=goal,
                         succeeded=True,
                         summary=summary,
                         steps=run_steps,
+                        output=extracted_output,
                         total_latency_ms=(time.perf_counter() - start_total) * 1000.0,
                         total_usage=total_usage,
                     )
-                    if expect is not None and not is_dry_run:
-                        await self.expect(expect)
                     if not is_dry_run and run_steps:
                         distilled = distill_experience_steps(run_steps)
                         if distilled:

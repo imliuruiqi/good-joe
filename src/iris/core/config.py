@@ -94,7 +94,7 @@ class IrisConfig(BaseSettings):
     adb_server_port: int | None = Field(default=None, ge=1, le=65535)
     dry_run: bool = False
     vision_model: str | None = None
-    vision_thinking_budget: int | None = Field(default=None, ge=0)
+    vision_thinking_budget: int | None = Field(default=0, ge=0)
     max_grounder_drift_ratio: float = Field(default=0.18, ge=0.0, le=1.0)
     cache_dir: Path | None = None
     experience_dir: Path | None = None

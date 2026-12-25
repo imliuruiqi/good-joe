@@ -360,6 +360,7 @@ class TaskResult(BaseModel):
     succeeded: bool
     summary: str
     steps: list[StepRecord] = Field(default_factory=list)
+    output: Any = None
     total_latency_ms: float = Field(default=0.0, ge=0.0)
     total_usage: TokenUsage = Field(default_factory=TokenUsage)
 
