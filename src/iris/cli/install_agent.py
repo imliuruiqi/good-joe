@@ -40,6 +40,7 @@ def build_mcp_server_entry(
     """Build a portable `mcpServers.iris` JSON entry using `uv run --directory`."""
     args = [
         "run",
+        "--no-sync",
         "--directory",
         repo_dir.resolve().as_posix(),
         "iris",
