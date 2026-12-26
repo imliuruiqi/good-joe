@@ -9,7 +9,7 @@ Write concise, pure-vision GUI automation scripts and pytest suites for **Window
 | Mode | Entry Point | State & Memory | Lifecycle & Trace | Best For |
 |---|---|---|---|---|
 | **One-Shot (Stateless)** | `iris.act(...)`, `iris.click(...)` | Fresh per `act()` (no history) | Shared default session (auto-loads `.env`) | 2-line quick scripts & ad-hoc checks |
-| **Managed Agent (Stateful)** | `with iris.Agent(run_name=...) as agent:` or pytest `def test_x(agent):` | Full `SlidingWindowMemory` shared across steps | Isolated Trace folder, auto-closes DXGI/HTTP/Trace | Multi-step scripts, cross-app workflows, pytest & CI/CD |
+| **Managed Agent (Stateful)** | `with Iris(run_name=...) as agent:` (or `iris.Agent`) / pytest `def test_x(agent):` | Full `SlidingWindowMemory` shared across steps | Isolated Trace folder, auto-closes DXGI/HTTP/Trace | Multi-step scripts, cross-app workflows, pytest & CI/CD |
 
 ### Mode 1 — 2-Line One-Shot Script
 ```python
@@ -21,12 +21,12 @@ iris.act("Open Calculator and compute 256 * 128").expect("Display shows 32,768")
 ### Mode 2 — Managed Stateful Agent
 ```python
 from pydantic import BaseModel
-import iris
+from iris import Iris
 
 class CalcAnswer(BaseModel):
     answer: int
 
-with iris.Agent(run_name="calc_check") as agent:
+with Iris(run_name="calc_check") as agent:
     res = agent.act(
         "Compute 256 * 128 in Calculator",
         output_schema=CalcAnswer,

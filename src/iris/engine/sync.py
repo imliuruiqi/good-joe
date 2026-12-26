@@ -384,38 +384,6 @@ class _SyncEngineBase[TEngine: (AsyncPrimitives, AsyncAgent)]:
         self.close()
 
 
-class Iris(_SyncEngineBase[AsyncPrimitives]):
-    """Synchronous ergonomic facade wrapping stateless `AsyncPrimitives`."""
-
-    def __init__(
-        self,
-        *,
-        driver: Driver | None = None,
-        grounder: Grounder | str | None = None,
-        vision: VisionProvider | str | Model | None = None,
-        cache: ActionCache | Path | str | None = None,
-        tracer: Tracer | Path | str | None = None,
-        trace_run_name: str | None = None,
-        confirmation_hook: ConfirmationHook | None = None,
-        config: IrisConfig | None = None,
-    ) -> None:
-        self._async = build_primitives(
-            driver=driver,
-            grounder=grounder,
-            vision=vision,
-            cache=cache,
-            tracer=tracer,
-            trace_run_name=trace_run_name,
-            confirmation_hook=confirmation_hook,
-            config=config,
-        )
-
-    @property
-    def async_engine(self) -> AsyncPrimitives:
-        """Access the underlying async primitives engine."""
-        return self._async
-
-
 class _UnsetType:
     pass
 
@@ -423,12 +391,13 @@ class _UnsetType:
 _UNSET = _UnsetType()
 
 
-class Agent(_SyncEngineBase[AsyncAgent]):
-    """Synchronous stateful GUI agent preserving action history across calls.
+class Iris(_SyncEngineBase[AsyncAgent]):
+    """Unified synchronous Iris agent (primitives + stateful `act()` + lifecycle).
 
-    When instantiated with no `driver` (e.g. `with iris.Agent(run_name="demo") as agent:`),
-    automatically loads `.env` and `IRIS_*` configuration defaults for Driver, Grounder,
-    VisionProvider, Cache, ExperienceStore, and Tracer.
+    Also aliased as `Agent`. When instantiated with no `driver` or `config`
+    (e.g. `with Iris(run_name="demo") as agent:` or `agent = Iris()`), automatically loads
+    `.env` and `IRIS_*` configuration defaults for Driver, Grounder, VisionProvider,
+    Cache, ExperienceStore, and Tracer.
     """
 
     def __init__(
@@ -495,6 +464,11 @@ class Agent(_SyncEngineBase[AsyncAgent]):
         )
 
     @property
+    def async_engine(self) -> AsyncPrimitives:
+        """Access the underlying async primitives engine."""
+        return self._async.primitives
+
+    @property
     def async_agent(self) -> AsyncAgent:
         return self._async
 
@@ -530,6 +504,9 @@ class Agent(_SyncEngineBase[AsyncAgent]):
             )
         )
         return res.bind_expect(self.expect)
+
+
+Agent = Iris
 
 
 # ---------------------------------------------------------------------------

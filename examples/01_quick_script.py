@@ -1,10 +1,10 @@
-"""Example 1: Concise desktop automation script with `iris.Agent()` and `.expect()`."""
+"""Example 1: Concise desktop automation script with `Iris()` and `.expect()`."""
 
 from __future__ import annotations
 
 from pydantic import BaseModel
 
-import iris
+from iris import Iris
 
 
 class CalcResult(BaseModel):
@@ -13,7 +13,7 @@ class CalcResult(BaseModel):
 
 def main() -> None:
     with (
-        iris.Agent(run_name="example_quick_calc") as agent,
+        Iris(run_name="example_quick_calc") as agent,
         agent.app("calc.exe", process="CalculatorApp.exe", title="Calculator"),
     ):
         agent.type("256*128", enter=True).expect("Calculator displays 32,768")

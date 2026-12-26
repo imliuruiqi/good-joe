@@ -15,11 +15,11 @@ Use this skill when **writing Python code** (`import iris`) for automation scrip
 
    iris.act("Open Calculator and compute 256 * 128").expect("Display shows 32,768")
    ```
-2. **Managed stateful `agent`** (full memory, isolated Trace report, auto-cleanup):
+2. **Managed stateful `agent`** (full memory, isolated Trace report, auto-cleanup; `Iris` and `Agent` are aliases):
    ```python
-   import iris
+   from iris import Iris
 
-   with iris.Agent(run_name="invoice_sync") as agent:
+   with Iris(run_name="invoice_sync") as agent:
        agent.act("Copy total from Calculator into Notepad").expect("Notepad shows the total")
    ```
 3. **Pytest suite** (built-in `pytest11` plugin provides `agent` fixture — no `conftest.py` needed):

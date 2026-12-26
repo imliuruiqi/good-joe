@@ -90,7 +90,8 @@ def test_agent_app_context_manager_waits_focuses_and_cleans_up_on_error(
 
 
 def test_agent_constructor_run_name_and_trace_dir(tmp_path: Path) -> None:
-    with iris.Agent(
+    assert iris.Iris is iris.Agent
+    with iris.Iris(
         run_name="sdk_test_run",
         driver=FakeDriver(),
         use_grounder=False,
