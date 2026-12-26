@@ -89,6 +89,7 @@ from iris.engine import (
     extract,
     ground,
     hold_key,
+    open_session,
     press,
     right_click,
     screenshot,
@@ -109,6 +110,8 @@ from iris.grounders import (
 from iris.mcp_server import McpTransport, create_mcp_server, run_mcp_server
 from iris.trace import LocalArtifactTracer, NoOpTracer, annotate_screenshot
 from iris.vision import PydanticAIVisionProvider
+
+open = open_session
 
 __version__ = "0.1.0"
 
@@ -206,6 +209,8 @@ __all__ = [
     "is_process_running",
     "launch_app",
     "list_adb_devices",
+    "open",
+    "open_session",
     "press",
     "right_click",
     "run_mcp_server",

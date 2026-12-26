@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Coroutine, Sequence
+import builtins
+import contextlib
+import time
+from collections.abc import Callable, Coroutine, Iterator, Sequence
 from pathlib import Path
 from typing import Any, Self
 
@@ -33,7 +36,14 @@ from iris.core.types import (
     StepRecord,
     TaskResult,
 )
-from iris.drivers import create_driver
+from iris.drivers import (
+    close_process,
+    create_driver,
+    focus_window,
+    get_window_rect,
+    is_process_running,
+    launch_app,
+)
 from iris.engine.agent import AsyncAgent
 from iris.engine.memory import SlidingWindowMemory
 from iris.engine.primitives import AsyncPrimitives
@@ -173,6 +183,9 @@ class _SyncEngineBase[TEngine: (AsyncPrimitives, AsyncAgent)]:
     ) -> GroundingResult:
         return run_sync(self._async.ground(target, hint=hint, screenshot=screenshot))
 
+    def _bind(self, result: ActionResult) -> ActionResult:
+        return result.bind_expect(self.expect)
+
     def click(
         self,
         target: str | NormalizedPoint,
@@ -182,9 +195,11 @@ class _SyncEngineBase[TEngine: (AsyncPrimitives, AsyncAgent)]:
         hint: NormalizedPoint | None = None,
         verify_change: bool = False,
     ) -> ActionResult:
-        return run_sync(
-            self._async.click(
-                target, button=button, clicks=clicks, hint=hint, verify_change=verify_change
+        return self._bind(
+            run_sync(
+                self._async.click(
+                    target, button=button, clicks=clicks, hint=hint, verify_change=verify_change
+                )
             )
         )
 
@@ -195,7 +210,9 @@ class _SyncEngineBase[TEngine: (AsyncPrimitives, AsyncAgent)]:
         hint: NormalizedPoint | None = None,
         verify_change: bool = False,
     ) -> ActionResult:
-        return run_sync(self._async.double_click(target, hint=hint, verify_change=verify_change))
+        return self._bind(
+            run_sync(self._async.double_click(target, hint=hint, verify_change=verify_change))
+        )
 
     def right_click(
         self,
@@ -204,7 +221,9 @@ class _SyncEngineBase[TEngine: (AsyncPrimitives, AsyncAgent)]:
         hint: NormalizedPoint | None = None,
         verify_change: bool = False,
     ) -> ActionResult:
-        return run_sync(self._async.right_click(target, hint=hint, verify_change=verify_change))
+        return self._bind(
+            run_sync(self._async.right_click(target, hint=hint, verify_change=verify_change))
+        )
 
     def drag(
         self,
@@ -214,7 +233,9 @@ class _SyncEngineBase[TEngine: (AsyncPrimitives, AsyncAgent)]:
         button: MouseButton = "left",
         duration_s: float = 0.25,
     ) -> ActionResult:
-        return run_sync(self._async.drag(start, end, button=button, duration_s=duration_s))
+        return self._bind(
+            run_sync(self._async.drag(start, end, button=button, duration_s=duration_s))
+        )
 
     def scroll(
         self,
@@ -223,7 +244,9 @@ class _SyncEngineBase[TEngine: (AsyncPrimitives, AsyncAgent)]:
         target: str | NormalizedPoint | None = None,
         delta_x: int = 0,
     ) -> ActionResult:
-        return run_sync(self._async.scroll(delta_y, target=target, delta_x=delta_x))
+        return self._bind(
+            run_sync(self._async.scroll(delta_y, target=target, delta_x=delta_x))
+        )
 
     def type_text(
         self,
@@ -235,25 +258,84 @@ class _SyncEngineBase[TEngine: (AsyncPrimitives, AsyncAgent)]:
         press_enter: bool = False,
         interval_s: float = 0.0,
     ) -> ActionResult:
-        return run_sync(
-            self._async.type_text(
-                text,
-                target=target,
-                paste=paste,
-                clear=clear,
-                press_enter=press_enter,
-                interval_s=interval_s,
+        return self._bind(
+            run_sync(
+                self._async.type_text(
+                    text,
+                    target=target,
+                    paste=paste,
+                    clear=clear,
+                    press_enter=press_enter,
+                    interval_s=interval_s,
+                )
             )
         )
 
+    def type(
+        self,
+        text: str,
+        *,
+        target: str | NormalizedPoint | None = None,
+        paste: bool = False,
+        clear: bool = False,
+        enter: bool = False,
+        interval_s: float = 0.0,
+    ) -> ActionResult:
+        """Concise alias for `type_text(..., press_enter=enter)`."""
+        return self.type_text(
+            text,
+            target=target,
+            paste=paste,
+            clear=clear,
+            press_enter=enter,
+            interval_s=interval_s,
+        )
+
     def press(self, keys: str | Sequence[str]) -> ActionResult:
-        return run_sync(self._async.press(keys))
+        return self._bind(run_sync(self._async.press(keys)))
 
     def hold_key(self, key: str, duration_s: float = 0.5) -> ActionResult:
-        return run_sync(self._async.hold_key(key, duration_s))
+        return self._bind(run_sync(self._async.hold_key(key, duration_s)))
 
     def wait(self, seconds: float) -> ActionResult:
-        return run_sync(self._async.wait(seconds))
+        return self._bind(run_sync(self._async.wait(seconds)))
+
+    @contextlib.contextmanager
+    def app(
+        self,
+        target: str,
+        *,
+        args: Sequence[str] = (),
+        process: str | None = None,
+        title: str | None = None,
+        timeout_s: float = 10.0,
+        close: bool = True,
+        force_close: bool = False,
+    ) -> Iterator[dict[str, Any]]:
+        """Optional lifecycle helper: launch an app/game, wait until ready, and close on exit."""
+        launched = launch_app(target, args=args)
+        deadline = time.monotonic() + max(0.0, timeout_s)
+        if title is not None or process is not None:
+            while time.monotonic() < deadline:
+                title_ready = title is None or get_window_rect(title) is not None
+                proc_ready = process is None or is_process_running(process)
+                if title_ready and proc_ready:
+                    if title is not None:
+                        focus_window(title)
+                    break
+                time.sleep(0.25)
+        try:
+            yield launched
+        finally:
+            if close and process:
+                close_process(process, force=force_close)
+
+    @property
+    def trace_run_dir(self) -> Path | None:
+        """Return the active trace directory if using `LocalArtifactTracer`."""
+        engine = self._async
+        tracer = engine.tracer if isinstance(engine, AsyncPrimitives) else engine.primitives.tracer
+        return tracer.run_dir if isinstance(tracer, LocalArtifactTracer) else None
 
     def see(self, condition: str, *, screenshot: Screenshot | None = None) -> bool:
         return run_sync(self._async.see(condition, screenshot=screenshot))
@@ -262,7 +344,7 @@ class _SyncEngineBase[TEngine: (AsyncPrimitives, AsyncAgent)]:
         self,
         prompt: str,
         *,
-        schema: type[TModel],
+        schema: builtins.type[TModel],
         screenshot: Screenshot | None = None,
     ) -> TModel:
         return run_sync(self._async.extract(prompt, schema=schema, screenshot=screenshot))
@@ -387,7 +469,7 @@ class Agent(_SyncEngineBase[AsyncAgent]):
         output_schema: type[BaseModel] | None = None,
         on_step: Callable[[StepRecord], None] | None = None,
     ) -> TaskResult:
-        return run_sync(
+        res = run_sync(
             self._async.act(
                 goal,
                 max_steps=max_steps,
@@ -399,6 +481,71 @@ class Agent(_SyncEngineBase[AsyncAgent]):
                 on_step=on_step,
             )
         )
+        return res.bind_expect(self.expect)
+
+    @classmethod
+    def from_env(
+        cls,
+        *,
+        run_name: str | None = None,
+        driver: Driver | None = None,
+        grounder: Grounder | str | None = None,
+        use_grounder: bool = True,
+        vision: VisionProvider | str | Model | None = None,
+        cache: ActionCache | Path | str | None = None,
+        tracer: Tracer | Path | str | None = None,
+        experience: ExperienceStore | Path | str | None = None,
+        dry_run: bool | None = None,
+        config: IrisConfig | None = None,
+    ) -> Agent:
+        """Create a stateful `Agent` pre-configured from `.env` and `IRIS_*` env vars."""
+        load_dotenv(Path.cwd() / ".env")
+        cfg = config or IrisConfig()
+        if dry_run is not None and dry_run != cfg.dry_run:
+            cfg = cfg.model_copy(update={"dry_run": dry_run})
+        resolved_grounder: Grounder | str | None = (
+            grounder
+            if grounder is not None
+            else (create_grounder(cfg) if use_grounder else None)
+        )
+        return cls(
+            driver=driver,
+            grounder=resolved_grounder,
+            vision=vision if vision is not None else cfg.vision_model,
+            cache=cache if cache is not None else (cfg.cache_dir if use_grounder else None),
+            tracer=tracer if tracer is not None else cfg.trace_dir,
+            trace_run_name=run_name,
+            experience=experience if experience is not None else cfg.experience_dir,
+            config=cfg,
+        )
+
+
+def open_session(
+    *,
+    run_name: str | None = None,
+    driver: Driver | None = None,
+    grounder: Grounder | str | None = None,
+    use_grounder: bool = True,
+    vision: VisionProvider | str | Model | None = None,
+    cache: ActionCache | Path | str | None = None,
+    tracer: Tracer | Path | str | None = None,
+    experience: ExperienceStore | Path | str | None = None,
+    dry_run: bool | None = None,
+    config: IrisConfig | None = None,
+) -> Agent:
+    """Open a managed stateful `Agent` session (use with `with iris.open() as agent:`)."""
+    return Agent.from_env(
+        run_name=run_name,
+        driver=driver,
+        grounder=grounder,
+        use_grounder=use_grounder,
+        vision=vision,
+        cache=cache,
+        tracer=tracer,
+        experience=experience,
+        dry_run=dry_run,
+        config=config,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -570,7 +717,8 @@ def act(
     output_schema: type[BaseModel] | None = None,
 ) -> TaskResult:
     """Run a fresh stateless `act()` task using the default configured session components."""
-    session = get_default_session().async_engine
+    session_facade = get_default_session()
+    session = session_facade.async_engine
     temp_agent = AsyncAgent(
         driver=session.driver,
         grounder=session.grounder,
@@ -578,7 +726,7 @@ def act(
         tracer=session.tracer,
         config=session.config,
     )
-    return run_sync(
+    res = run_sync(
         temp_agent.act(
             goal,
             max_steps=max_steps,
@@ -589,3 +737,4 @@ def act(
             output_schema=output_schema,
         )
     )
+    return res.bind_expect(session_facade.expect)

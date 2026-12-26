@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from io import BytesIO
@@ -11,7 +12,7 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 from PIL import Image
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 from iris.core.errors import ExpectationFailedError
 
@@ -375,6 +376,23 @@ class ActionResult(BaseModel):
     ground_ms: float = Field(default=0.0, ge=0.0)
     details: dict[str, Any] = Field(default_factory=dict)
     error: str | None = None
+    _expect_fn: Callable[[str], None] | None = PrivateAttr(default=None)
+
+    def bind_expect(self, fn: Callable[[str], None]) -> ActionResult:
+        """Attach a session visual-assertion callback for fluent `.expect(condition)` chaining."""
+        self._expect_fn = fn
+        return self
+
+    def expect(self, condition: str) -> ActionResult:
+        """Assert a visual condition immediately after this action using the bound Iris session."""
+        if self._expect_fn is None:
+            raise ExpectationFailedError(
+                "`.expect(condition)` requires a bound Iris/Agent session. "
+                "Call `agent.expect(condition)` directly on standalone ActionResult objects."
+            )
+        target_ctx = f" on {self.target!r}" if self.target else ""
+        self._expect_fn(f"After `{self.kind}`{target_ctx}: {condition}")
+        return self
 
     def expect_succeeded(self, message: str | None = None) -> ActionResult:
         """Assert that this action succeeded; raise `ExpectationFailedError` otherwise."""
@@ -422,6 +440,23 @@ class TaskResult(BaseModel):
     output: Any = None
     total_latency_ms: float = Field(default=0.0, ge=0.0)
     total_usage: TokenUsage = Field(default_factory=TokenUsage)
+    _expect_fn: Callable[[str], None] | None = PrivateAttr(default=None)
+
+    def bind_expect(self, fn: Callable[[str], None]) -> TaskResult:
+        """Attach a session visual-assertion callback for fluent `.expect(condition)` chaining."""
+        self._expect_fn = fn
+        return self
+
+    def expect(self, condition: str) -> TaskResult:
+        """Assert a visual condition immediately after this `act()` task using the bound session."""
+        self.expect_succeeded()
+        if self._expect_fn is None:
+            raise ExpectationFailedError(
+                "`.expect(condition)` requires a bound Iris/Agent session. "
+                "Call `agent.expect(condition)` directly on standalone TaskResult objects."
+            )
+        self._expect_fn(f"After completing goal {self.goal!r} ({self.summary}): {condition}")
+        return self
 
     def expect_succeeded(self, message: str | None = None) -> TaskResult:
         """Assert that this `act()` task succeeded; raise `ExpectationFailedError` otherwise."""

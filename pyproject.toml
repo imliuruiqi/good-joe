@@ -37,6 +37,9 @@ molmo-local = [
 [project.scripts]
 iris = "iris.cli.app:app"
 
+[project.entry-points.pytest11]
+iris = "iris.testing.pytest_plugin"
+
 [dependency-groups]
 dev = [
     "fastapi>=0.115.0",
