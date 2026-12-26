@@ -1,3 +1,4 @@
+from pathlib import Path
 """Microbenchmark BF16 vs Native TinyGEMM INT4 vs bnb NF4 vs INT4-unpack-BF16 on RTX 5080."""
 
 from __future__ import annotations
@@ -9,7 +10,7 @@ import bitsandbytes as bnb
 import torch
 import torch.nn.functional as F
 
-sys.path.insert(0, "/mnt/e/projects/iris/experiments/grounding_bench")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bench_native_int4 import NativeInt4Linear
 
 w = torch.randn(12288, 4096, device="cuda", dtype=torch.bfloat16) * 0.02

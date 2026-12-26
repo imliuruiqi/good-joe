@@ -372,6 +372,37 @@ def test_install_agent_integration_merges_mcp_and_copies_skill(tmp_path: Path) -
     assert "mcp" in merged["mcpServers"]["iris"]["args"]
 
 
+def test_install_agent_wheel_fallback_uses_bundled_skill_and_iris_command(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import json
+
+    from iris.cli import install_agent as mod
+
+    bundled_dir = tmp_path / "bundled_skill"
+    bundled_dir.mkdir()
+    (bundled_dir / "SKILL.md").write_text("# Iris Skill\n", encoding="utf-8")
+
+    def _no_repo(_start: Path | None = None) -> Path:
+        raise FileNotFoundError("no repo")
+
+    monkeypatch.setattr(mod, "find_repo_root", _no_repo)
+    monkeypatch.setattr(mod, "_locate_bundled_skill_dir", lambda _stack: bundled_dir)
+
+    fake_home = tmp_path / "home"
+    res = install_agent_integration("antigravity", home_dir=fake_home)
+    assert res["repo_dir"] is None
+    assert (fake_home / ".gemini" / "config" / "skills" / "iris-gui" / "SKILL.md").is_file()
+
+    mcp_cfg = fake_home / ".gemini" / "config" / "mcp_config.json"
+    merged = json.loads(mcp_cfg.read_text(encoding="utf-8"))
+    assert merged["mcpServers"]["iris"] == {
+        "command": "iris",
+        "args": ["mcp", "--transport", "stdio"],
+    }
+
+
 @pytest.mark.asyncio
 async def test_type_text_clear_and_press_enter(make_driver: DriverFactory) -> None:
     driver = make_driver([make_screenshot()])

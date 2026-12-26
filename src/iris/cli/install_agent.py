@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import importlib.resources
 import json
 import shutil
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any, Literal
 
@@ -29,33 +31,51 @@ def find_repo_root(start: Path | None = None) -> Path:
     )
 
 
+def _locate_bundled_skill_dir(stack: ExitStack) -> Path | None:
+    """Locate `skills/iris-gui` bundled inside an installed wheel via `importlib.resources`."""
+    try:
+        traversable = importlib.resources.files("iris").joinpath("_bundled_skills", "iris-gui")
+        if traversable.joinpath("SKILL.md").is_file():
+            return stack.enter_context(importlib.resources.as_file(traversable))
+    except (FileNotFoundError, ModuleNotFoundError, TypeError):
+        return None
+    return None
+
+
 def build_mcp_server_entry(
-    repo_dir: Path,
+    repo_dir: Path | None,
     *,
     driver: str | None = None,
     adb_port: int | None = None,
     no_grounder: bool = False,
     server_dry_run: bool = False,
 ) -> dict[str, Any]:
-    """Build a portable `mcpServers.iris` JSON entry using `uv run --directory`."""
+    """Build a portable `mcpServers.iris` JSON entry.
+
+    Uses `uv run --no-sync --directory <repo_dir> iris mcp` when installed from a local repo
+    checkout, or direct `iris mcp` when installed globally from a wheel (e.g. `uv tool install`).
+    """
+    mcp_flags: list[str] = ["mcp", "--transport", "stdio"]
+    if driver:
+        mcp_flags.extend(["--driver", driver])
+    if adb_port is not None:
+        mcp_flags.extend(["--adb-port", str(adb_port)])
+    if no_grounder:
+        mcp_flags.append("--no-grounder")
+    if server_dry_run:
+        mcp_flags.append("--dry-run")
+
+    if repo_dir is None:
+        return {"command": "iris", "args": mcp_flags}
+
     args = [
         "run",
         "--no-sync",
         "--directory",
         repo_dir.resolve().as_posix(),
         "iris",
-        "mcp",
-        "--transport",
-        "stdio",
+        *mcp_flags,
     ]
-    if driver:
-        args.extend(["--driver", driver])
-    if adb_port is not None:
-        args.extend(["--adb-port", str(adb_port)])
-    if no_grounder:
-        args.append("--no-grounder")
-    if server_dry_run:
-        args.append("--dry-run")
     return {"command": "uv", "args": args}
 
 
@@ -117,58 +137,70 @@ def install_agent_integration(
     dry_run: bool = False,
 ) -> dict[str, Any]:
     """Install the `iris-gui` skill and register the Iris MCP Server for the chosen agent(s)."""
-    resolved_repo = find_repo_root(repo_dir)
-    src_skill_dir = resolved_repo / "skills" / "iris-gui"
     resolved_home = (home_dir or Path.home()).resolve()
 
-    mcp_entry = build_mcp_server_entry(
-        resolved_repo,
-        driver=driver,
-        adb_port=adb_port,
-        no_grounder=no_grounder,
-        server_dry_run=server_dry_run,
-    )
+    with ExitStack() as stack:
+        resolved_repo: Path | None
+        try:
+            resolved_repo = find_repo_root(repo_dir)
+            src_skill_dir = resolved_repo / "skills" / "iris-gui"
+        except FileNotFoundError:
+            if repo_dir is not None:
+                raise
+            bundled = _locate_bundled_skill_dir(stack)
+            if bundled is None:
+                raise
+            resolved_repo = None
+            src_skill_dir = bundled
 
-    targets: list[Literal["antigravity", "claude", "cursor"]] = (
-        ["antigravity", "claude", "cursor"] if target == "all" else [target]
-    )
+        mcp_entry = build_mcp_server_entry(
+            resolved_repo,
+            driver=driver,
+            adb_port=adb_port,
+            no_grounder=no_grounder,
+            server_dry_run=server_dry_run,
+        )
 
-    results: dict[str, dict[str, Any]] = {}
-    for agent_name in targets:
-        if agent_name == "antigravity":
-            skill_dst = resolved_home / ".gemini" / "config" / "skills" / "iris-gui"
-            mcp_path = resolved_home / ".gemini" / "config" / "mcp_config.json"
-            skill_status = _copy_skill_dir(src_skill_dir, skill_dst, dry_run=dry_run)
-            mcp_status = _merge_mcp_config(mcp_path, server_name, mcp_entry, dry_run=dry_run)
-            results[agent_name] = {
-                "skill_path": str(skill_dst),
-                "skill_status": skill_status,
-                "mcp_config_path": str(mcp_path),
-                "mcp_status": mcp_status,
-            }
-        elif agent_name == "cursor":
-            skill_dst = resolved_home / ".agents" / "skills" / "iris-gui"
-            mcp_path = resolved_home / ".cursor" / "mcp.json"
-            skill_status = _copy_skill_dir(src_skill_dir, skill_dst, dry_run=dry_run)
-            mcp_status = _merge_mcp_config(mcp_path, server_name, mcp_entry, dry_run=dry_run)
-            results[agent_name] = {
-                "skill_path": str(skill_dst),
-                "skill_status": skill_status,
-                "mcp_config_path": str(mcp_path),
-                "mcp_status": mcp_status,
-            }
-        else:
-            skill_dst = resolved_home / ".claude" / "skills" / "iris-gui"
-            skill_status = _copy_skill_dir(src_skill_dir, skill_dst, dry_run=dry_run)
-            cli_args = " ".join(mcp_entry["args"])
-            results[agent_name] = {
-                "skill_path": str(skill_dst),
-                "skill_status": skill_status,
-                "mcp_command": f"claude mcp add {server_name} -- uv {cli_args}",
-            }
+        targets: list[Literal["antigravity", "claude", "cursor"]] = (
+            ["antigravity", "claude", "cursor"] if target == "all" else [target]
+        )
+
+        results: dict[str, dict[str, Any]] = {}
+        for agent_name in targets:
+            if agent_name == "antigravity":
+                skill_dst = resolved_home / ".gemini" / "config" / "skills" / "iris-gui"
+                mcp_path = resolved_home / ".gemini" / "config" / "mcp_config.json"
+                skill_status = _copy_skill_dir(src_skill_dir, skill_dst, dry_run=dry_run)
+                mcp_status = _merge_mcp_config(mcp_path, server_name, mcp_entry, dry_run=dry_run)
+                results[agent_name] = {
+                    "skill_path": str(skill_dst),
+                    "skill_status": skill_status,
+                    "mcp_config_path": str(mcp_path),
+                    "mcp_status": mcp_status,
+                }
+            elif agent_name == "cursor":
+                skill_dst = resolved_home / ".agents" / "skills" / "iris-gui"
+                mcp_path = resolved_home / ".cursor" / "mcp.json"
+                skill_status = _copy_skill_dir(src_skill_dir, skill_dst, dry_run=dry_run)
+                mcp_status = _merge_mcp_config(mcp_path, server_name, mcp_entry, dry_run=dry_run)
+                results[agent_name] = {
+                    "skill_path": str(skill_dst),
+                    "skill_status": skill_status,
+                    "mcp_config_path": str(mcp_path),
+                    "mcp_status": mcp_status,
+                }
+            else:
+                skill_dst = resolved_home / ".claude" / "skills" / "iris-gui"
+                skill_status = _copy_skill_dir(src_skill_dir, skill_dst, dry_run=dry_run)
+                cli_cmd = f"{mcp_entry['command']} {' '.join(mcp_entry['args'])}"
+                results[agent_name] = {
+                    "skill_path": str(skill_dst),
+                    "skill_status": skill_status,
+                    "mcp_command": f"claude mcp add {server_name} -- {cli_cmd}",
+                }
 
     return {
-        "repo_dir": str(resolved_repo),
+        "repo_dir": str(resolved_repo) if resolved_repo is not None else None,
         "server_name": server_name,
         "dry_run": dry_run,
         "targets": results,

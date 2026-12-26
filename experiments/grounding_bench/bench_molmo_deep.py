@@ -1,3 +1,4 @@
+import os
 """Deep MolmoPoint-GUI-8B optimization benchmark on standard + dense IDE benchmarks.
 
 Tests hidden levers discovered in `config.json` & `preprocessor_config.json`:
@@ -21,9 +22,9 @@ import torch
 from PIL import Image, ImageDraw
 from transformers import AutoConfig, AutoModelForImageTextToText, AutoProcessor, BitsAndBytesConfig
 
-DATA_DIR = Path("/mnt/e/projects/iris/experiments/grounding_bench/data")
-OUT_DIR = Path("/mnt/e/projects/iris/experiments/grounding_bench/results")
-MODEL_PATH = "/home/rqliu/models/MolmoPoint-GUI-8B"
+DATA_DIR = Path(__file__).resolve().parent / "data"
+OUT_DIR = Path(__file__).resolve().parent / "results"
+MODEL_PATH = os.environ.get("IRIS_MOLMO_MODEL_PATH", "/path/to/MolmoPoint-GUI-8B")
 
 SKIP_MODULES = [
     "vit",

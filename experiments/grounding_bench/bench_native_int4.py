@@ -1,3 +1,4 @@
+import os
 """Pure-PyTorch Native CUDA TinyGEMM INT4 (`aten._weight_int4pack_mm`) for MolmoPoint-GUI-8B.
 
 Zero external quantization libraries required (no bitsandbytes, no torchao, no mslk)!
@@ -28,9 +29,9 @@ from transformers import (
     StoppingCriteriaList,
 )
 
-DATA_DIR = Path("/mnt/e/projects/iris/experiments/grounding_bench/data")
-OUT_DIR = Path("/mnt/e/projects/iris/experiments/grounding_bench/results")
-ORIG_DIR = Path("/home/rqliu/models/MolmoPoint-GUI-8B")
+DATA_DIR = Path(__file__).resolve().parent / "data"
+OUT_DIR = Path(__file__).resolve().parent / "results"
+ORIG_DIR = Path(os.environ.get("IRIS_MOLMO_MODEL_PATH", "/path/to/MolmoPoint-GUI-8B"))
 
 
 class NoMorePointsStoppingCriteria(StoppingCriteria):

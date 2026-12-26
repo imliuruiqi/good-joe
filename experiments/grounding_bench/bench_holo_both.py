@@ -14,8 +14,8 @@ import torch
 from PIL import Image, ImageDraw
 from transformers import AutoModelForImageTextToText, AutoProcessor
 
-DATA_DIR = Path("/mnt/e/projects/iris/experiments/grounding_bench/data")
-OUT_DIR = Path("/mnt/e/projects/iris/experiments/grounding_bench/results")
+DATA_DIR = Path(__file__).resolve().parent / "data"
+OUT_DIR = Path(__file__).resolve().parent / "results"
 MODEL_ID = "Hcompany/Holo1.5-3B"
 
 

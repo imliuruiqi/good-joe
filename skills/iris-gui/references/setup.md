@@ -2,25 +2,25 @@
 
 This guide covers adding the `iris-gui` skill and registering the **Iris MCP Server** in **Antigravity**, **Claude Code**, **Cursor**, or any MCP-compatible client.
 
-> Replace `E:/projects/iris` below with the actual path to your local Iris repository.
+> Replace `/path/to/iris` below with the actual path to your local Iris repository (or omit `--directory` if you installed globally via `uv tool install`).
 
 ---
 
 ## 0. One-Command / One-Sentence Install (Fastest)
 
-Run a single command (or simply ask your agent: *"Run `uv run --directory E:/projects/iris iris install-agent antigravity` to install Iris"*):
+Run a single command (or simply ask your agent: *"Run `uv run --directory /path/to/iris iris install-agent antigravity` to install Iris"*):
 
 ```bash
 # Antigravity (installs ~/.gemini/config/skills/iris-gui + merges ~/.gemini/config/mcp_config.json)
-uv run --directory E:/projects/iris iris install-agent antigravity
+uv run --directory /path/to/iris iris install-agent antigravity
 
 # Claude Code / Cursor / All at once
-uv run --directory E:/projects/iris iris install-agent claude
-uv run --directory E:/projects/iris iris install-agent cursor
-uv run --directory E:/projects/iris iris install-agent all
+uv run --directory /path/to/iris iris install-agent claude
+uv run --directory /path/to/iris iris install-agent cursor
+uv run --directory /path/to/iris iris install-agent all
 
 # Android ADB variant (registers separate `iris-android` MCP server)
-uv run --directory E:/projects/iris iris install-agent antigravity --name iris-android --driver android --adb-port 5038 --no-grounder
+uv run --directory /path/to/iris iris install-agent antigravity --name iris-android --driver android --adb-port 5038 --no-grounder
 ```
 
 ---
@@ -39,7 +39,7 @@ PowerShell example (Antigravity global skill):
 
 ```powershell
 New-Item -ItemType Directory -Force "$HOME\.gemini\config\skills" | Out-Null
-Copy-Item -Recurse -Force "E:\projects\iris\skills\iris-gui" "$HOME\.gemini\config\skills\iris-gui"
+Copy-Item -Recurse -Force "/path/to/iris/skills/iris-gui" "$HOME\.gemini\config\skills\iris-gui"
 ```
 
 ---
@@ -50,13 +50,13 @@ Copy-Item -Recurse -Force "E:\projects\iris\skills\iris-gui" "$HOME\.gemini\conf
 
 ```bash
 # Windows desktop & games (default: DXGI capture + local Grounder if running)
-claude mcp add iris -- uv run --directory E:/projects/iris iris mcp
+claude mcp add iris -- uv run --no-sync --directory /path/to/iris iris mcp
 
 # Zero-VRAM / no-Grounder mode (great when Claude itself reads screenshots and passes x/y)
-claude mcp add iris -- uv run --directory E:/projects/iris iris mcp --no-grounder
+claude mcp add iris -- uv run --no-sync --directory /path/to/iris iris mcp --no-grounder
 
 # Android ADB device (add --adb-port 5038 if port 5037 is occupied on Windows)
-claude mcp add iris-android -- uv run --directory E:/projects/iris iris mcp --driver android --adb-port 5038 --no-grounder
+claude mcp add iris-android -- uv run --no-sync --directory /path/to/iris iris mcp --driver android --adb-port 5038 --no-grounder
 ```
 
 ### Option B — Antigravity (`~/.gemini/config/mcp_config.json`) / Cursor / Claude Desktop
@@ -68,8 +68,9 @@ claude mcp add iris-android -- uv run --directory E:/projects/iris iris mcp --dr
       "command": "uv",
       "args": [
         "run",
+        "--no-sync",
         "--directory",
-        "E:/projects/iris",
+        "/path/to/iris",
         "iris",
         "mcp",
         "--transport",
@@ -91,7 +92,7 @@ claude mcp add iris-android -- uv run --directory E:/projects/iris iris mcp --dr
 To run `iris ...` from any directory without `--directory`:
 
 ```bash
-uv tool install -e E:/projects/iris
+uv tool install -e /path/to/iris
 iris doctor --json
 ```
 
@@ -107,17 +108,17 @@ Requires `uv sync --extra molmo-local` and an NVIDIA GPU. Set `IRIS_MOLMO_MODEL_
 
 ```bash
 # Optional one-time offline pre-quantization (33 GB FP32 -> 6.6 GB, ~6s startup):
-uv run --directory E:/projects/iris iris quantize-molmo --model-path "E:\models\MolmoPoint-GUI-8B" --out "E:\models\MolmoPoint-GUI-8B-bnb4"
+uv run --directory /path/to/iris iris quantize-molmo --model-path "/path/to/MolmoPoint-GUI-8B" --out "/path/to/MolmoPoint-GUI-8B-bnb4"
 ```
 
 Choose a profile (`-P`) matching your GPU VRAM:
 
 | Profile (`-P`) | Best For | Peak VRAM | RTX 5080 Latency | Command |
 |---|---|---:|---:|---|
-| **`balanced`** *(default)* | 8–12 GB GPUs, or sharing GPU with games/apps | **~7.3 GB** | ~506 ms | `uv run --directory E:/projects/iris iris serve-molmo -P balanced` |
-| **`fast`** | 16 GB+ GPUs, single-click workflows (7.3 px center) | ~11.4 GB | **~435 ms** | `uv run --directory E:/projects/iris iris serve-molmo -P fast` |
-| **`turbo`** | 16 GB+ GPUs, fastest repeated queries on same screen | ~11.4 GB | **~435 ms** cold / **~244 ms** warm | `uv run --directory E:/projects/iris iris serve-molmo -P turbo` |
-| **`fp8`** *(Linux/WSL2 only)* | Dedicated Linux GPU host, highest precision (6.7 px) | ~10.3 GB | ~476 ms | `uv run --directory E:/projects/iris iris serve-molmo -P fp8 --host 0.0.0.0` |
+| **`balanced`** *(default)* | 8–12 GB GPUs, or sharing GPU with games/apps | **~7.3 GB** | ~506 ms | `uv run --directory /path/to/iris iris serve-molmo -P balanced` |
+| **`fast`** | 16 GB+ GPUs, single-click workflows (7.3 px center) | ~11.4 GB | **~435 ms** | `uv run --directory /path/to/iris iris serve-molmo -P fast` |
+| **`turbo`** | 16 GB+ GPUs, fastest repeated queries on same screen | ~11.4 GB | **~435 ms** cold / **~244 ms** warm | `uv run --directory /path/to/iris iris serve-molmo -P turbo` |
+| **`fp8`** *(Linux/WSL2 only)* | Dedicated Linux GPU host, highest precision (6.7 px) | ~10.3 GB | ~476 ms | `uv run --directory /path/to/iris iris serve-molmo -P fp8 --host 0.0.0.0` |
 
 Verify it is ready: `curl http://127.0.0.1:8000/health` (or call `iris_display_info()` and check `grounder_healthy: true`).
 

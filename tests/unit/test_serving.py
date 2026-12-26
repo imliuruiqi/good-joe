@@ -127,11 +127,11 @@ def test_cli_serve_molmo_help_and_invocation(mocker: MockerFixture) -> None:
     mock_run = mocker.patch("iris.cli.app.run_molmo_server")
     run_res = runner.invoke(
         cli_app,
-        ["serve-molmo", "--model-path", "E:/models/Molmo", "--port", "8123", "--no-4bit"],
+        ["serve-molmo", "--model-path", "/models/Molmo", "--port", "8123", "--no-4bit"],
     )
     assert run_res.exit_code == 0
     mock_run.assert_called_once_with(
-        model_path="E:/models/Molmo",
+        model_path="/models/Molmo",
         host="127.0.0.1",
         port=8123,
         load_in_4bit=False,
@@ -150,14 +150,14 @@ def test_cli_serve_molmo_help_and_invocation(mocker: MockerFixture) -> None:
         [
             "serve-molmo",
             "-m",
-            "E:/models/Molmo-bnb4",
+            "/models/Molmo-bnb4",
             "--profile",
             "turbo",
         ],
     )
     assert turbo_res.exit_code == 0
     mock_run.assert_called_once_with(
-        model_path="E:/models/Molmo-bnb4",
+        model_path="/models/Molmo-bnb4",
         host="127.0.0.1",
         port=8000,
         load_in_4bit=True,
@@ -200,11 +200,11 @@ def test_cli_quantize_molmo_invocation(mocker: MockerFixture, tmp_path: object) 
     mock_export = mocker.patch("iris.cli.app.export_quantized_molmo", return_value=out_dir)
     res = runner.invoke(
         cli_app,
-        ["quantize-molmo", "--model-path", "E:/models/Molmo", "--out", out_dir],
+        ["quantize-molmo", "--model-path", "/models/Molmo", "--out", out_dir],
     )
     assert res.exit_code == 0
     assert mock_export.call_count == 1
-    assert mock_export.call_args[0][0] == "E:/models/Molmo"
+    assert mock_export.call_args[0][0] == "/models/Molmo"
 
 
 def test_molmo_predict_request_defaults_and_skip_modules() -> None:

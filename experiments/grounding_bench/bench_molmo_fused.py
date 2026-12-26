@@ -1,3 +1,4 @@
+import os
 """Benchmark pre-quantized 6.6GB MolmoPoint-GUI-8B + Fused Embedding/LM-Head + Early Stopping.
 
 Eliminates two hidden 1.25 GB/token GPU memcpy bugs in MolmoPoint's modeling code:
@@ -26,10 +27,10 @@ from transformers import (
     StoppingCriteriaList,
 )
 
-DATA_DIR = Path("/mnt/e/projects/iris/experiments/grounding_bench/data")
-OUT_DIR = Path("/mnt/e/projects/iris/experiments/grounding_bench/results")
-ORIG_DIR = Path("/home/rqliu/models/MolmoPoint-GUI-8B")
-SAVE_DIR = Path("/home/rqliu/models/MolmoPoint-GUI-8B-bnb4-bf16")
+DATA_DIR = Path(__file__).resolve().parent / "data"
+OUT_DIR = Path(__file__).resolve().parent / "results"
+ORIG_DIR = Path(os.environ.get("IRIS_MOLMO_MODEL_PATH", "/path/to/MolmoPoint-GUI-8B"))
+SAVE_DIR = Path(os.environ.get("IRIS_MOLMO_BNB4_PATH", "/path/to/MolmoPoint-GUI-8B-bnb4"))
 
 
 class NoMorePointsStoppingCriteria(StoppingCriteria):

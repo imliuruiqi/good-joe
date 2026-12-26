@@ -1,3 +1,4 @@
+import os
 """Benchmark DualPathInt4Linear: bnb NF4 for Prefill (M>16) + PyTorch Native TinyGEMM INT4 for Decode (M<=16).
 
 Loads directly from the 6.59 GB pre-quantized bnb4 checkpoint (0 extra disk space!),
@@ -29,9 +30,9 @@ from transformers import (
     StoppingCriteriaList,
 )
 
-DATA_DIR = Path("/mnt/e/projects/iris/experiments/grounding_bench/data")
-OUT_DIR = Path("/mnt/e/projects/iris/experiments/grounding_bench/results")
-BNB4_DIR = Path("/home/rqliu/models/MolmoPoint-GUI-8B-bnb4-bf16")
+DATA_DIR = Path(__file__).resolve().parent / "data"
+OUT_DIR = Path(__file__).resolve().parent / "results"
+BNB4_DIR = Path(os.environ.get("IRIS_MOLMO_BNB4_PATH", "/path/to/MolmoPoint-GUI-8B-bnb4"))
 
 
 class NoMorePointsStoppingCriteria(StoppingCriteria):

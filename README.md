@@ -23,6 +23,21 @@ Pure-vision, local-first, cross-platform GUI hand-eye & visual QA automation fra
 
 ## Quick Start
 
+### 1. Install (Zero-GPU Base Install)
+
+Base installation has **zero PyTorch/CUDA dependencies** and works on any Windows/Linux machine:
+
+```bash
+uv sync
+uv run iris doctor                       # Verify Windows DXGI/GDI capture (or --driver android)
+```
+
+- **Zero-GPU / No-Grounder MCP mode** (Claude / Antigravity / Cursor reads screenshots directly):
+  ```bash
+  uv run iris install-agent antigravity --no-grounder   # or: claude | cursor | all
+  ```
+- **Python SDK & Visual QA** (with local Grounder or any `pydantic-ai` Vision provider):
+
 ```python
 from pydantic import BaseModel
 import iris
@@ -67,15 +82,17 @@ result = agent.act(
 uv sync --extra molmo-local
 
 # Recommended one-time offline pre-quantization (33 GB FP32 -> 6.6 GB, ~6s startup):
-uv run iris quantize-molmo --model-path "E:\models\MolmoPoint-GUI-8B" --out "E:\models\MolmoPoint-GUI-8B-bnb4"
+uv run iris quantize-molmo --model-path "/path/to/MolmoPoint-GUI-8B" --out "/path/to/MolmoPoint-GUI-8B-bnb4"
 ```
+
+> **CUDA version note**: `pyproject.toml` pins `pytorch-cu128` for `--extra molmo-local` (RTX 40/50 series). On CUDA 12.4/12.6 or CPU, override with `uv sync --extra molmo-local --index https://download.pytorch.org/whl/cu124` (or `/cpu`). Base `uv sync` does **not** install PyTorch.
 
 | Profile (`-P`) | Best For | Peak VRAM | RTX 5080 Latency | Command |
 |---|---|---:|---:|---|
-| **`balanced`** *(default)* | 8–12 GB GPUs, or sharing GPU with other apps | **~7.3 GB** | ~506 ms | `uv run iris serve-molmo -m "E:\models\MolmoPoint-GUI-8B-bnb4"` |
-| **`fast`** | 16 GB+ GPUs, single-click workflows (7.3 px center) | ~11.4 GB | **~435 ms** | `uv run iris serve-molmo -m "E:\models\MolmoPoint-GUI-8B-bnb4" -P fast` |
-| **`turbo`** *(lowest latency)* | 16 GB+ GPUs, incl. same-screen multi-query | ~11.4 GB | **~435 ms** cold / **~244 ms** warm | `uv run iris serve-molmo -m "E:\models\MolmoPoint-GUI-8B-bnb4" -P turbo` |
-| **`fp8`** *(Linux/WSL2 only)* | Dedicated Linux GPU host, highest precision (6.7 px) | ~10.3 GB | ~476 ms | `uv run iris serve-molmo -m "/models/MolmoPoint-GUI-8B" -P fp8 --host 0.0.0.0` |
+| **`balanced`** *(default)* | 8–12 GB GPUs, or sharing GPU with other apps | **~7.3 GB** | ~506 ms | `uv run iris serve-molmo -m "/path/to/MolmoPoint-GUI-8B-bnb4"` |
+| **`fast`** | 16 GB+ GPUs, single-click workflows (7.3 px center) | ~11.4 GB | **~435 ms** | `uv run iris serve-molmo -m "/path/to/MolmoPoint-GUI-8B-bnb4" -P fast` |
+| **`turbo`** *(lowest latency)* | 16 GB+ GPUs, incl. same-screen multi-query | ~11.4 GB | **~435 ms** cold / **~244 ms** warm | `uv run iris serve-molmo -m "/path/to/MolmoPoint-GUI-8B-bnb4" -P turbo` |
+| **`fp8`** *(Linux/WSL2 only)* | Dedicated Linux GPU host, highest precision (6.7 px) | ~10.3 GB | ~476 ms | `uv run iris serve-molmo -m "/path/to/MolmoPoint-GUI-8B" -P fp8 --host 0.0.0.0` |
 
 > **Alternative lightweight grounders**: Set `IRIS_GROUNDER_KIND=openai` (or pass `--grounder-kind openai`) to connect to `llama-server` (GGUF), `vLLM`, or `Ollama` via `OpenAIVisionGrounder` (`holo15`, `holo2`, `ui_venus`, `qwen_vl`). See [docs/GROUNDING_SERVING.md](docs/GROUNDING_SERVING.md).
 
@@ -92,7 +109,7 @@ Iris ships a built-in **MCP v2** server exposing **20 native tools**:
 uv run iris install-agent antigravity      # or: claude | cursor | all
 
 # Claude Code MCP one-liner
-claude mcp add iris -- uv run --directory e:/projects/iris iris mcp
+claude mcp add iris -- uv run --no-sync --directory /path/to/iris iris mcp
 ```
 
 ```json
@@ -100,7 +117,7 @@ claude mcp add iris -- uv run --directory e:/projects/iris iris mcp
   "mcpServers": {
     "iris": {
       "command": "uv",
-      "args": ["run", "--directory", "e:/projects/iris", "iris", "mcp"]
+      "args": ["run", "--no-sync", "--directory", "/path/to/iris", "iris", "mcp"]
     }
   }
 }
@@ -121,18 +138,24 @@ uv run iris press "ctrl+s"                               # Or "back" / "home" on
 uv run iris act "calculate 5 + 5 and get the answer" --extract-fields answer:int --json
 uv run iris act "Open Settings and open Battery" --driver android --adb-port 5038 --expect "Battery page visible" --json
 uv run iris trace list && uv run iris trace view         # Open offline Material Design 3 viewer
-uv run iris mcp --transport stdio                        # Start 19-tool MCP v2 server
+uv run iris mcp --transport stdio                        # Start 20-tool MCP v2 server
 ```
 
 ## Documentation
 
 | Document | Audience | Purpose |
 |---|---|---|
+| [docs/SDK_GUIDE.md](docs/SDK_GUIDE.md) | Humans & QA Engineers | Python SDK cookbook, `pytest` fixtures, `iris.testing` mocks, and [examples/](examples/) |
 | [AGENTS.md](AGENTS.md) | AI Coding Agents | Repository map, invariants, quality gates, and environment gotchas |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Humans & Agents | Layered architecture, Mermaid data flows, 7 Protocols, and extension guide |
 | [docs/GROUNDING_SERVING.md](docs/GROUNDING_SERVING.md) | Humans & Agents | MolmoPoint-GUI-8B serving modes, quantization, and OpenAI grounders |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Humans & Agents | Completed milestones, benchmarks, and upcoming priorities |
 | [skills/iris-gui/SKILL.md](skills/iris-gui/SKILL.md) | External AI Agents | Operating Windows desktop, games, and Android via Iris MCP / CLI |
+| [SECURITY.md](SECURITY.md) & [CONTRIBUTING.md](CONTRIBUTING.md) | Community | Safety guardrails, vulnerability reporting, and contribution workflow |
+
+## License
+
+Licensed under the [Apache License 2.0](LICENSE).
 
 ## Development & Quality Gates
 

@@ -1,7 +1,7 @@
 # Iris 项目现状总结与下一阶段路线图（Session Handoff）
 
 > 更新时间：2026-12-26
-> 仓库路径：`e:\projects\iris`
+> 项目定位：纯视觉、本地优先、跨平台 GUI 手眼与视觉 QA 自动化引擎
 > 质量门禁：`uv run ruff check .`（0 告警）、`uv run mypy src tests`（76 文件 `--strict` 零错误）、`uv run pytest -m "not integration"`（120/120 通过）
 
 ---

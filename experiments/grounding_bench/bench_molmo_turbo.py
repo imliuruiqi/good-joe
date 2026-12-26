@@ -1,3 +1,4 @@
+import os
 """Benchmark next-level MolmoPoint-GUI-8B optimizations on RTX 5080 (Blackwell SM120).
 
 Tests:
@@ -29,9 +30,9 @@ from transformers import (
     StoppingCriteriaList,
 )
 
-DATA_DIR = Path("/mnt/e/projects/iris/experiments/grounding_bench/data")
-OUT_DIR = Path("/mnt/e/projects/iris/experiments/grounding_bench/results")
-MODEL_PATH = "/home/rqliu/models/MolmoPoint-GUI-8B"
+DATA_DIR = Path(__file__).resolve().parent / "data"
+OUT_DIR = Path(__file__).resolve().parent / "results"
+MODEL_PATH = os.environ.get("IRIS_MOLMO_MODEL_PATH", "/path/to/MolmoPoint-GUI-8B")
 SKIP_MODULES = ["vit", "connector", "build_vit_embedding", "point_predictor", "lm_head"]
 
 

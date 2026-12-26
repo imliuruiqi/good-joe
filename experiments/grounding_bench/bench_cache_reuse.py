@@ -1,3 +1,4 @@
+import os
 """Test two same-screenshot caching strategies on MolmoPoint-GUI-8B:
 
 1. `vit_cache`: Keep original text-first order, cache ViT + Connector outputs by image hash
@@ -28,9 +29,9 @@ from transformers import (
     StoppingCriteriaList,
 )
 
-DATA_DIR = Path("/mnt/e/projects/iris/experiments/grounding_bench/data")
-OUT_DIR = Path("/mnt/e/projects/iris/experiments/grounding_bench/results")
-BNB4_DIR = Path("/home/rqliu/models/MolmoPoint-GUI-8B-bnb4-bf16")
+DATA_DIR = Path(__file__).resolve().parent / "data"
+OUT_DIR = Path(__file__).resolve().parent / "results"
+BNB4_DIR = Path(os.environ.get("IRIS_MOLMO_BNB4_PATH", "/path/to/MolmoPoint-GUI-8B-bnb4"))
 
 
 class NoMorePointsStoppingCriteria(StoppingCriteria):

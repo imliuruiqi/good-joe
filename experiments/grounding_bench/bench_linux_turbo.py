@@ -1,3 +1,4 @@
+import os
 """Linux-only advanced MolmoPoint-GUI-8B benchmarks on RTX 5080 (Blackwell SM120 + Triton).
 
 Tests:
@@ -32,10 +33,10 @@ from transformers import (
     TorchAoConfig,
 )
 
-DATA_DIR = Path("/mnt/e/projects/iris/experiments/grounding_bench/data")
-OUT_DIR = Path("/mnt/e/projects/iris/experiments/grounding_bench/results")
-ORIG_DIR = Path("/home/rqliu/models/MolmoPoint-GUI-8B")
-BNB4_DIR = Path("/home/rqliu/models/MolmoPoint-GUI-8B-bnb4-bf16")
+DATA_DIR = Path(__file__).resolve().parent / "data"
+OUT_DIR = Path(__file__).resolve().parent / "results"
+ORIG_DIR = Path(os.environ.get("IRIS_MOLMO_MODEL_PATH", "/path/to/MolmoPoint-GUI-8B"))
+BNB4_DIR = Path(os.environ.get("IRIS_MOLMO_BNB4_PATH", "/path/to/MolmoPoint-GUI-8B-bnb4"))
 SKIP_MODULES = ["vit", "connector", "build_vit_embedding", "point_predictor", "lm_head"]
 
 

@@ -21,7 +21,7 @@
 
 ## 2. 全维度架构与能力对比
 
-| 维度 | TryCua (`trycua/cua`) | Iris (`e:\projects\iris`) | 差异与各自优势区 |
+| 维度 | TryCua (`trycua/cua`) | Iris | 差异与各自优势区 |
 | :--- | :--- | :--- | :--- |
 | **核心定位** | Computer-Use 基础设施（沙盒 VM + 后台驱动 + SDK + 评测平台） | 纯视觉 AI-Native GUI 自动化框架（Developer SDK + CLI/Skill + 本地 Grounding 引擎） | Cua 偏 **Infra / 平台**；Iris 偏 **视觉引擎 / 开发者工具** |
 | **运行隔离与环境** | **强项**：`Lume`（Apple Silicon 近原生 VM）、Docker/QEMU 沙盒、`Cua Cloud`、`Cua Spaces` | **本机直连（Local-first）**：直接驱动宿主主屏，配左上角急停、UAC 预检与 `ConfirmationHook` | Cua 解决多开与强隔离；Iris 解决零虚拟化开销的本机即用 |

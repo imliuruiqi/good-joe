@@ -1,3 +1,4 @@
+import os
 """Fine-grained CUDA timing breakdown of MolmoPoint-GUI-8B inference.
 
 Measures exact time spent in:
@@ -20,8 +21,8 @@ import torch
 from PIL import Image
 from transformers import AutoConfig, AutoModelForImageTextToText, AutoProcessor, BitsAndBytesConfig
 
-DATA_DIR = Path("/mnt/e/projects/iris/experiments/grounding_bench/data")
-MODEL_PATH = "/home/rqliu/models/MolmoPoint-GUI-8B"
+DATA_DIR = Path(__file__).resolve().parent / "data"
+MODEL_PATH = os.environ.get("IRIS_MOLMO_MODEL_PATH", "/path/to/MolmoPoint-GUI-8B")
 SKIP_MODULES = ["vit", "connector", "build_vit_embedding", "point_predictor", "lm_head"]
 
 

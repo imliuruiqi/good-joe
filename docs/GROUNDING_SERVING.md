@@ -12,8 +12,8 @@ The upstream `allenai/MolmoPoint-GUI-8B` checkpoint is stored in FP32 (~33 GB on
 
 ```bash
 uv run iris quantize-molmo \
-  --model-path "E:\models\MolmoPoint-GUI-8B" \
-  --out "E:\models\MolmoPoint-GUI-8B-bnb4"
+  --model-path "/path/to/MolmoPoint-GUI-8B" \
+  --out "/path/to/MolmoPoint-GUI-8B-bnb4"
 ```
 
 `iris serve-molmo` automatically detects pre-quantized checkpoints and skips re-quantization on startup.
@@ -54,16 +54,16 @@ All profiles run from the same `iris serve-molmo` server ([src/iris/serving/molm
 - **8 GB – 12 GB GPU, or sharing a 16 GB GPU with games / IDEs / other local models**
   → Use **`balanced`** *(default, ~7.3 GB VRAM, ~506 ms)*:
   ```bash
-  uv run iris serve-molmo -m "E:\models\MolmoPoint-GUI-8B-bnb4"
+  uv run iris serve-molmo -m "/path/to/MolmoPoint-GUI-8B-bnb4"
   ```
 - **16 GB+ GPU on Windows or Linux (recommended daily driver)**
   - Single-click workflows (screen changes after every click) → **`fast`** *(~435 ms, 7.3 px center accuracy)*:
     ```bash
-    uv run iris serve-molmo -m "E:\models\MolmoPoint-GUI-8B-bnb4" -P fast
+    uv run iris serve-molmo -m "/path/to/MolmoPoint-GUI-8B-bnb4" -P fast
     ```
   - Multi-element inspection / retries on the same screenshot (lowest latency) → **`turbo`** *(~435 ms cold / ~244 ms warm)*:
     ```bash
-    uv run iris serve-molmo -m "E:\models\MolmoPoint-GUI-8B-bnb4" -P turbo
+    uv run iris serve-molmo -m "/path/to/MolmoPoint-GUI-8B-bnb4" -P turbo
     ```
 - **Dedicated Linux/WSL2 GPU server or maximum FP8 precision**
   → Use **`fp8`** (or `-P turbo --compile`) and bind `--host 0.0.0.0` (Windows Iris clients connect via `IRIS_MOLMO_URL=http://<linux-ip>:8000`):

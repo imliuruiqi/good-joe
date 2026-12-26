@@ -1,3 +1,4 @@
+import os
 """Test Windows-native eager quantization kernels on RTX 5080 (zero Triton required) + compiled variants.
 
 Configs (pass one config name per process to keep RAM clean):
@@ -31,9 +32,9 @@ from transformers import (
     StoppingCriteriaList,
 )
 
-DATA_DIR = Path("/mnt/e/projects/iris/experiments/grounding_bench/data")
-OUT_DIR = Path("/mnt/e/projects/iris/experiments/grounding_bench/results")
-MODEL_PATH = "/home/rqliu/models/MolmoPoint-GUI-8B"
+DATA_DIR = Path(__file__).resolve().parent / "data"
+OUT_DIR = Path(__file__).resolve().parent / "results"
+MODEL_PATH = os.environ.get("IRIS_MOLMO_MODEL_PATH", "/path/to/MolmoPoint-GUI-8B")
 SKIP_MODULES = ["vit", "connector", "build_vit_embedding", "point_predictor", "lm_head"]
 
 
@@ -219,7 +220,7 @@ def main() -> None:
         model = load_and_quantize_torchao(cfg, Int8DynamicActivationInt8WeightConfig())
         eval_17(mode, model, proc, time.perf_counter() - t0)
     elif mode == "bnb4_save_reload":
-        save_dir = Path("/home/rqliu/models/MolmoPoint-GUI-8B-bnb4-bf16")
+        save_dir = Path(os.environ.get("IRIS_MOLMO_BNB4_PATH", "/path/to/MolmoPoint-GUI-8B-bnb4"))
         if not save_dir.exists():
             print("Quantizing & saving pre-quantized bnb4-bf16 checkpoint...", flush=True)
             quant_cfg = BitsAndBytesConfig(
