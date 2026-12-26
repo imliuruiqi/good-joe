@@ -19,7 +19,7 @@ Use this skill when **writing Python code** (`import iris`) for automation scrip
    ```python
    import iris
 
-   with iris.open(run_name="invoice_sync") as agent:
+   with iris.Agent(run_name="invoice_sync") as agent:
        agent.act("Copy total from Calculator into Notepad").expect("Notepad shows the total")
    ```
 3. **Pytest suite** (built-in `pytest11` plugin provides `agent` fixture — no `conftest.py` needed):

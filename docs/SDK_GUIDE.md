@@ -4,12 +4,12 @@ Write concise, pure-vision GUI automation scripts and pytest suites for **Window
 
 ---
 
-## 1. Two Usage Modes (`requests.get` vs `requests.Session`)
+## 1. Two Usage Modes (`httpx.get` vs `with httpx.Client()`)
 
 | Mode | Entry Point | State & Memory | Lifecycle & Trace | Best For |
 |---|---|---|---|---|
 | **One-Shot (Stateless)** | `iris.act(...)`, `iris.click(...)` | Fresh per `act()` (no history) | Shared default session (auto-loads `.env`) | 2-line quick scripts & ad-hoc checks |
-| **Managed Agent (Stateful)** | `with iris.open(run_name=...) as agent:` or pytest `def test_x(agent):` | Full `SlidingWindowMemory` shared across steps | Isolated Trace folder, auto-closes DXGI/HTTP/Trace | Multi-step scripts, cross-app workflows, pytest & CI/CD |
+| **Managed Agent (Stateful)** | `with iris.Agent(run_name=...) as agent:` or pytest `def test_x(agent):` | Full `SlidingWindowMemory` shared across steps | Isolated Trace folder, auto-closes DXGI/HTTP/Trace | Multi-step scripts, cross-app workflows, pytest & CI/CD |
 
 ### Mode 1 — 2-Line One-Shot Script
 ```python
@@ -26,7 +26,7 @@ import iris
 class CalcAnswer(BaseModel):
     answer: int
 
-with iris.open(run_name="calc_check") as agent:
+with iris.Agent(run_name="calc_check") as agent:
     res = agent.act(
         "Compute 256 * 128 in Calculator",
         output_schema=CalcAnswer,

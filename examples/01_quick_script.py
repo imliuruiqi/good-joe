@@ -1,4 +1,4 @@
-"""Example 1: Concise desktop automation script with `iris.open()` and `.expect()`."""
+"""Example 1: Concise desktop automation script with `iris.Agent()` and `.expect()`."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ class CalcResult(BaseModel):
 
 def main() -> None:
     with (
-        iris.open(run_name="example_quick_calc") as agent,
+        iris.Agent(run_name="example_quick_calc") as agent,
         agent.app("calc.exe", process="CalculatorApp.exe", title="Calculator"),
     ):
         agent.type("256*128", enter=True).expect("Calculator displays 32,768")

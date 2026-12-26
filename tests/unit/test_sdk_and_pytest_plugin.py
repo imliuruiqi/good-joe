@@ -89,8 +89,8 @@ def test_agent_app_context_manager_waits_focuses_and_cleans_up_on_error(
     close_mock.assert_called_once_with("CalculatorApp.exe", force=False)
 
 
-def test_iris_open_creates_stateful_agent_with_trace_dir(tmp_path: Path) -> None:
-    with iris.open(
+def test_agent_constructor_run_name_and_trace_dir(tmp_path: Path) -> None:
+    with iris.Agent(
         run_name="sdk_test_run",
         driver=FakeDriver(),
         use_grounder=False,

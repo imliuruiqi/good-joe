@@ -416,33 +416,81 @@ class Iris(_SyncEngineBase[AsyncPrimitives]):
         return self._async
 
 
+class _UnsetType:
+    pass
+
+
+_UNSET = _UnsetType()
+
+
 class Agent(_SyncEngineBase[AsyncAgent]):
-    """Synchronous stateful GUI agent preserving action history across calls."""
+    """Synchronous stateful GUI agent preserving action history across calls.
+
+    When instantiated with no `driver` (e.g. `with iris.Agent(run_name="demo") as agent:`),
+    automatically loads `.env` and `IRIS_*` configuration defaults for Driver, Grounder,
+    VisionProvider, Cache, ExperienceStore, and Tracer.
+    """
 
     def __init__(
         self,
         *,
+        run_name: str | None = None,
         driver: Driver | None = None,
-        grounder: Grounder | str | None = None,
-        vision: VisionProvider | str | Model | None = None,
-        cache: ActionCache | Path | str | None = None,
-        tracer: Tracer | Path | str | None = None,
+        grounder: Grounder | str | _UnsetType | None = _UNSET,
+        use_grounder: bool = True,
+        vision: VisionProvider | str | Model | _UnsetType | None = _UNSET,
+        cache: ActionCache | Path | str | _UnsetType | None = _UNSET,
+        tracer: Tracer | Path | str | _UnsetType | None = _UNSET,
         trace_run_name: str | None = None,
-        experience: ExperienceStore | Path | str | None = None,
+        experience: ExperienceStore | Path | str | _UnsetType | None = _UNSET,
         confirmation_hook: ConfirmationHook | None = None,
+        dry_run: bool | None = None,
         config: IrisConfig | None = None,
         memory: SlidingWindowMemory | None = None,
     ) -> None:
+        auto_from_env = driver is None and config is None
+        if auto_from_env:
+            load_dotenv(Path.cwd() / ".env")
+        cfg = config or IrisConfig()
+        if dry_run is not None and dry_run != cfg.dry_run:
+            cfg = cfg.model_copy(update={"dry_run": dry_run})
+
+        resolved_grounder: Grounder | str | None
+        if isinstance(grounder, _UnsetType):
+            resolved_grounder = create_grounder(cfg) if (auto_from_env and use_grounder) else None
+        else:
+            resolved_grounder = grounder
+
+        resolved_vision: VisionProvider | str | Model | None = (
+            (cfg.vision_model if auto_from_env else None)
+            if isinstance(vision, _UnsetType)
+            else vision
+        )
+        resolved_cache: ActionCache | Path | str | None = (
+            (cfg.cache_dir if (auto_from_env and resolved_grounder is not None) else None)
+            if isinstance(cache, _UnsetType)
+            else cache
+        )
+        resolved_tracer: Tracer | Path | str | None = (
+            (cfg.trace_dir if auto_from_env else None)
+            if isinstance(tracer, _UnsetType)
+            else tracer
+        )
+        resolved_exp: ExperienceStore | Path | str | None = (
+            (cfg.experience_dir if auto_from_env else None)
+            if isinstance(experience, _UnsetType)
+            else experience
+        )
         self._async = build_agent(
             driver=driver,
-            grounder=grounder,
-            vision=vision,
-            cache=cache,
-            tracer=tracer,
-            trace_run_name=trace_run_name,
-            experience=experience,
+            grounder=resolved_grounder,
+            vision=resolved_vision,
+            cache=resolved_cache,
+            tracer=resolved_tracer,
+            trace_run_name=run_name or trace_run_name,
+            experience=resolved_exp,
             confirmation_hook=confirmation_hook,
-            config=config,
+            config=cfg,
             memory=memory,
         )
 
@@ -482,70 +530,6 @@ class Agent(_SyncEngineBase[AsyncAgent]):
             )
         )
         return res.bind_expect(self.expect)
-
-    @classmethod
-    def from_env(
-        cls,
-        *,
-        run_name: str | None = None,
-        driver: Driver | None = None,
-        grounder: Grounder | str | None = None,
-        use_grounder: bool = True,
-        vision: VisionProvider | str | Model | None = None,
-        cache: ActionCache | Path | str | None = None,
-        tracer: Tracer | Path | str | None = None,
-        experience: ExperienceStore | Path | str | None = None,
-        dry_run: bool | None = None,
-        config: IrisConfig | None = None,
-    ) -> Agent:
-        """Create a stateful `Agent` pre-configured from `.env` and `IRIS_*` env vars."""
-        load_dotenv(Path.cwd() / ".env")
-        cfg = config or IrisConfig()
-        if dry_run is not None and dry_run != cfg.dry_run:
-            cfg = cfg.model_copy(update={"dry_run": dry_run})
-        resolved_grounder: Grounder | str | None = (
-            grounder
-            if grounder is not None
-            else (create_grounder(cfg) if use_grounder else None)
-        )
-        return cls(
-            driver=driver,
-            grounder=resolved_grounder,
-            vision=vision if vision is not None else cfg.vision_model,
-            cache=cache if cache is not None else (cfg.cache_dir if use_grounder else None),
-            tracer=tracer if tracer is not None else cfg.trace_dir,
-            trace_run_name=run_name,
-            experience=experience if experience is not None else cfg.experience_dir,
-            config=cfg,
-        )
-
-
-def open_session(
-    *,
-    run_name: str | None = None,
-    driver: Driver | None = None,
-    grounder: Grounder | str | None = None,
-    use_grounder: bool = True,
-    vision: VisionProvider | str | Model | None = None,
-    cache: ActionCache | Path | str | None = None,
-    tracer: Tracer | Path | str | None = None,
-    experience: ExperienceStore | Path | str | None = None,
-    dry_run: bool | None = None,
-    config: IrisConfig | None = None,
-) -> Agent:
-    """Open a managed stateful `Agent` session (use with `with iris.open() as agent:`)."""
-    return Agent.from_env(
-        run_name=run_name,
-        driver=driver,
-        grounder=grounder,
-        use_grounder=use_grounder,
-        vision=vision,
-        cache=cache,
-        tracer=tracer,
-        experience=experience,
-        dry_run=dry_run,
-        config=config,
-    )
 
 
 # ---------------------------------------------------------------------------
