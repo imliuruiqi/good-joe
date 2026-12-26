@@ -17,7 +17,7 @@ src/iris/
 │   ├── windows/        # WindowsDriver package: driver.py (DPI v2, SendInput, Unicode/paste, Esc),
 │   │                   #   capture.py (pure-ctypes DXGI ~17ms 4K + GDI mss), overlay.py, win32_types.py
 │   ├── android.py      # Zero-dep AndroidDriver over ADB (screencap, tap/swipe, ADBKeyboard)
-│   └── process.py      # App/window lifecycle: launch_app, focus_window, is_process_running, close_process
+│   └── process.py      # App/window lifecycle: launch_app, focus_window, get_window_rect, is_process_running, close_process
 ├── grounders/          # UI coordinate locators
 │   ├── molmo.py        # MolmoPointHttpGrounder client
 │   ├── openai_vision.py# OpenAIVisionGrounder (Holo1.5/2, UI-Venus, Qwen-VL, llama-server/Ollama)
@@ -29,14 +29,14 @@ src/iris/
 ├── vision/             # High-level VLM Planner / Verifier / Extractor
 │   └── pydantic_ai.py  # PydanticAIVisionProvider (see, extract, plan_step, verify_step, thinking_budget)
 ├── engine/             # Execution orchestration
-│   ├── primitives.py   # AsyncPrimitives (dry_run, Drift Guard, ROI diff, hold_key)
-│   ├── agent.py        # AsyncAgent (SlidingWindowMemory, ExperienceMemory, act+expect, interrupts)
-│   ├── diff.py         # Fast OpenCV full-frame + native-res local ROI screenshot diff (~4ms 4K)
+│   ├── primitives.py   # AsyncPrimitives (dry_run, box/ZoomIn Drift Guard, clear/press_enter, hold_key)
+│   ├── agent.py        # AsyncAgent (SlidingWindowMemory, ExperienceMemory, multi-action batch, act+expect)
+│   ├── diff.py         # Fast OpenCV full-frame + 10x6 grid + native-res local ROI diff (~4ms 4K)
 │   └── sync.py         # Sync facades (Iris, Agent, module-level iris.*)
-├── serving/molmo.py    # Local FastAPI MolmoPoint-GUI-8B server (bnb4, DualPath INT4, KV prefix cache)
+├── serving/            # Local MolmoPoint-GUI-8B server (molmo.py) & PyTorch/CUDA kernels (molmo_kernels.py)
 ├── trace/              # Offline Material Design 3 HTML/Markdown Trace Viewer & local HTTP server
-├── mcp_server.py       # MCP v2 (`MCPServer`) exposing 19 native tools (stdio / streamable-http / sse)
-└── cli/app.py          # Typer CLI (`iris doctor|screenshot|ground|click|act|mcp|serve-molmo|trace`)
+├── mcp_server.py       # MCP v2 (`MCPServer`) exposing 20 native tools incl. `iris_batch` (stdio / http / sse)
+└── cli/                # Typer + Rich CLI (`app.py`, `trace.py`, `install_agent.py`, `_format.py`)
 ```
 
 ## 2. Architectural Invariants (Do Not Break)

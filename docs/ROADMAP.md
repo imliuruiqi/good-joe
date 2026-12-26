@@ -1,8 +1,8 @@
 # Iris 项目现状总结与下一阶段路线图（Session Handoff）
 
-> 更新时间：2026-12-25
+> 更新时间：2026-12-26
 > 仓库路径：`e:\projects\iris`
-> 质量门禁：`uv run ruff check .`（0 告警）、`uv run mypy src tests`（69 文件 `--strict` 零错误）、`uv run pytest -m "not integration"`（97/97 通过）
+> 质量门禁：`uv run ruff check .`（0 告警）、`uv run mypy src tests`（76 文件 `--strict` 零错误）、`uv run pytest -m "not integration"`（120/120 通过）
 
 ---
 
@@ -53,13 +53,15 @@
 - **Step 3 优先项：Android ADB Driver (`src/iris/drivers/android.py`)**：
   - 零额外 Python 依赖，完整实现 `Driver` Protocol（`screencap -p` 截图与横竖屏自适应、`input tap` / 长按 / `input swipe` 拖拽与滚动、`input text` ASCII + ADBKeyboard `ADB_INPUT_B64` 中文输入、`input keyevent`/`keycombination` 含 `back`/`home`/`recent`）。
   - 已接入 SDK 与 CLI：`--driver android`、`--adb-serial`、`IRIS_DRIVER_KIND=android`、`iris doctor --driver android`。
-- **Step 3：MCP Server 封装 (`src/iris/mcp_server.py`, `iris mcp`)**：
-  - 基于 `mcp` 2.x `MCPServer`，暴露 19 个原生 MCP Tool（感知/定位/断言/提取 + 键鼠/长按 `iris_hold_key` + 应用生命周期 `iris_launch_app`/`iris_focus_window`/`iris_process_alive`/`iris_close_app` + 自主闭环 `iris_act`）。
+- **Step 3：MCP Server 封装 (`src/iris/mcp_server.py`, `iris mcp`, `iris install-agent`)**：
+  - 基于 `mcp` 2.x `MCPServer`，暴露 **20 个原生 MCP Tool**（感知/定位/断言/提取 + 键鼠/长按 `iris_hold_key` + `iris_type_text(clear, press_enter)` + 批量动作 `iris_batch` + 窗口级裁切截屏 `iris_screenshot(window_title=...)` + 应用生命周期 `iris_launch_app`/`iris_focus_window`/`iris_process_alive`/`iris_close_app` + 自主闭环 `iris_act`）。
+  - `iris_display_info` 支持实时 Grounder `/health` 探活；`iris install-agent antigravity|claude|cursor|all` 支持一键安装 Skill 与无损合并 `mcp_config.json`。
   - 支持 `stdio`（默认）、`streamable-http`、`sse` 三种传输，并无缝支持 `--driver android`、`--grounder-kind openai` 与 `--dry-run`。
-- **实测驱动的 QA 与性能升级**：
-  - **4K 局部 ROI Diff (`diff.py`)**：在全屏降采样 Diff 基础上叠加点击点周围原生分辨率局部 ROI Diff，彻底修复 4K 屏下小区域变化（如计算器单数字更新）的 `screen_changed=False` 误判。
-  - **可配 `IRIS_VISION_THINKING_BUDGET`**：支持直接控制 Gemini Thinking 预算（例如设为 `0` 砍掉 ~71% 思考 Token 损耗与显著降低规划延迟）。
-  - **QA 断言语法**：支持 `agent.act(..., expect="...")` / CLI `--expect` / MCP `iris_expect` 与流式链式断言 `result.expect_succeeded()` / `result.expect_changed()`。
+- **实测驱动的 QA、规划与性能升级**：
+  - **4K 网格分块 + 局部 ROI Diff (`diff.py`)**：在全屏降采样 Diff 基础上叠加 `10×6` 网格局部最大变化检测与点击点原生分辨率局部 ROI Diff，彻底修复 4K 屏下远端/小区域变化（如计算器显示区更新）的 `screen_changed=False` 误判。
+  - **2-Stage ZoomIn 漂移保护 (`primitives.py`)**：结合 Planner `target_box` 检测跨键漂移并从 4K 原图局部裁切放大二次定位，失败则安全回退到框中心。
+  - **单次 Planner 多动作批执行 (`follow_up_actions`)**：静态界面多字段填表 / 连续按键支持单轮顺序执行最多 5 个动作；默认 `IRIS_VISION_THINKING_BUDGET=0`（速度提升 2.2×、输出 Token 降 81%）。
+  - **QA 断言与结构化提取**：支持 `agent.act(..., expect="...", output_schema=...)` / CLI `--expect` / `--extract-fields answer:int` / MCP `iris_expect` 与流式链式断言 `result.expect_succeeded()` / `result.expect_changed()`。
 
 - **Step 3：语义经验库（Experience Memory，`src/iris/cache/experience.py`）**：
   - `ExperienceStore` Protocol + `LocalExperienceStore`（JSONL 持久化 + 中英双语词元/Bi-gram 相似度检索 + 按驱动隔离 + 成功次数累计），与 `VisualPatchCache` 组成“高层轨迹 + 底层坐标”双层低成本加速。

@@ -2,7 +2,7 @@
 
 Pure-vision, local-first, cross-platform GUI hand-eye & visual QA automation framework built with Python 3.12 (`uv`), Pydantic v2, `pydantic-ai`, and MCP v2.
 
-> **Positioning**: Local-first visual hand-eye & non-DOM QA engine for **Windows 4K Desktop**, **DirectX/Vulkan Games**, and **Android ADB** — usable as a Python QA SDK, CLI, or a **19-tool MCP Server** for Claude Code / Antigravity / Cursor.
+> **Positioning**: Local-first visual hand-eye & non-DOM QA engine for **Windows 4K Desktop**, **DirectX/Vulkan Games**, and **Android ADB** — usable as a Python QA SDK, CLI, or a **20-tool MCP Server** for Claude Code / Antigravity / Cursor.
 
 ## Highlights
 
@@ -81,11 +81,11 @@ uv run iris quantize-molmo --model-path "E:\models\MolmoPoint-GUI-8B" --out "E:\
 
 ## MCP Server (Claude Code / Antigravity / Cursor)
 
-Iris ships a built-in **MCP v2** server exposing **19 native tools**:
-- **Observe & Assert**: `iris_display_info`, `iris_screenshot`, `iris_ground`, `iris_see`, `iris_expect`, `iris_wait_for`, `iris_extract`
-- **Act & Game Input**: `iris_click`, `iris_drag`, `iris_scroll`, `iris_type_text`, `iris_press`, `iris_hold_key`, `iris_wait`
+Iris ships a built-in **MCP v2** server exposing **20 native tools**:
+- **Observe & Assert**: `iris_display_info` (live Grounder health probe), `iris_screenshot` (supports Windows `window_title` crop), `iris_ground`, `iris_see`, `iris_expect`, `iris_wait_for`, `iris_extract`
+- **Act & Game Input**: `iris_click`, `iris_drag`, `iris_scroll`, `iris_type_text` (`clear` & `press_enter`), `iris_press`, `iris_hold_key`, `iris_wait`, `iris_batch`
 - **App Lifecycle**: `iris_launch_app`, `iris_focus_window`, `iris_process_alive`, `iris_close_app`
-- **Autonomous Loop**: `iris_act` (with optional `expect` & `dry_run`)
+- **Autonomous Loop**: `iris_act` (with optional `expect`, `output_fields` & `dry_run`)
 
 ```bash
 # One-command setup (installs iris-gui Skill + registers MCP Server automatically)
