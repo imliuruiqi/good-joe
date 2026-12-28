@@ -159,10 +159,10 @@ def test_report_template_has_zero_external_cdn_dependencies() -> None:
     for doc in (content, index_content):
         assert "http://" not in doc
         assert "https://" not in doc
-        assert "#1A73E8" in doc
+        assert "#1a73e8" in doc.lower()
 
     # Flat edge-to-edge hairline layout (no floating #F0F4F9 shell cards or left stripe)
-    assert "#F0F4F9" not in content
+    assert "#f0f4f9" not in content.lower()
     assert ".step-row" not in content
     assert ".step-item" in content
     assert "telemetry-bar" in content
@@ -211,9 +211,9 @@ def test_report_template_has_zero_external_cdn_dependencies() -> None:
     assert "outline: 1px solid var(--border)" in content
     assert "e.metaKey || e.ctrlKey || e.altKey" in content
     assert "u.text_tokens != null" in content
-    assert "--text-3: #5F6368" in content
-    assert "--warn: #924D00" in content
-    assert "--text-3: #8E9499" in content
+    assert "--text-3: #5f6368" in content.lower()
+    assert "--warn: #924d00" in content.lower()
+    assert "--text-3: #8e9499" in content.lower()
     assert "bottom: 10px" in content
     assert "is-faded" in content
     assert "prefers-color-scheme: dark" in content

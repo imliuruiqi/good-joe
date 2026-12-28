@@ -1,0 +1,121 @@
+/* ── Flat Edge-to-Edge Hairline Tokens ─────────────────────── */
+:root,
+[data-theme="light"] {
+  --surface: #ffffff;
+  --surface-rail: #fafafa;
+  --surface-canvas: #f3f4f6;
+  --surface-hover: rgba(60, 64, 67, 0.055);
+  --surface-selected: #e8f0fe;
+  --surface-selected-ink: #174ea6;
+  --surface-code: #f8f9fa;
+  --code-highlight: rgba(26, 115, 232, 0.1);
+  --border: #e8eaed;
+  --border-subtle: #f0f2f4;
+  --text: #1f1f1f;
+  --text-2: #444746;
+  --text-3: #5f6368;
+  --accent: #1a73e8;
+  --accent-soft: rgba(26, 115, 232, 0.1);
+  --beacon: #1a73e8;
+  --beacon-halo: rgba(26, 115, 232, 0.18);
+  --beacon-ring: rgba(26, 115, 232, 0.55);
+  --planner: #5f6368;
+  --planner-box-bg: rgba(95, 99, 104, 0.05);
+  --planner-box-border: rgba(95, 99, 104, 0.55);
+  --ok-dot: #1e8e3e;
+  --danger: #c5221f;
+  --danger-halo: rgba(217, 48, 37, 0.18);
+  --danger-ring: rgba(217, 48, 37, 0.55);
+  --danger-bg: rgba(217, 48, 37, 0.07);
+  --warn: #924d00;
+  --bar-1: #1a73e8;
+  --bar-2: #5f6368;
+  --bar-3: #9aa0a6;
+  --bar-4: #c4c7cc;
+  --bar-5: #dfe1e5;
+  --glass: rgba(255, 255, 255, 0.92);
+  --scrim: rgba(31, 31, 31, 0.78);
+  --divider-line: rgba(255, 255, 255, 0.96);
+  --kw: #174ea6;
+  --str: #137333;
+  --cmt: #6a737d;
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --surface: #141517;
+  --surface-rail: #18191b;
+  --surface-canvas: #0f1012;
+  --surface-hover: rgba(255, 255, 255, 0.05);
+  --surface-selected: #282a2c;
+  --surface-selected-ink: #e8eaed;
+  --surface-code: #1a1b1e;
+  --code-highlight: rgba(138, 180, 248, 0.14);
+  --border: #2a2c2f;
+  --border-subtle: #202226;
+  --text: #e6e8eb;
+  --text-2: #c4c7c5;
+  --text-3: #8e9499;
+  --accent: #8ab4f8;
+  --accent-soft: rgba(138, 180, 248, 0.14);
+  --beacon: #4a90f5;
+  --beacon-halo: rgba(138, 180, 248, 0.22);
+  --beacon-ring: rgba(138, 180, 248, 0.62);
+  --planner: #9aa0a6;
+  --planner-box-bg: rgba(154, 160, 166, 0.08);
+  --planner-box-border: rgba(154, 160, 166, 0.6);
+  --ok-dot: #81c995;
+  --danger: #f28b82;
+  --danger-halo: rgba(242, 139, 130, 0.22);
+  --danger-ring: rgba(242, 139, 130, 0.62);
+  --danger-bg: rgba(242, 139, 130, 0.11);
+  --warn: #e2b96f;
+  --bar-1: #8ab4f8;
+  --bar-2: #767c84;
+  --bar-3: #4e5258;
+  --bar-4: #36393f;
+  --bar-5: #272a2e;
+  --glass: rgba(28, 30, 34, 0.9);
+  --scrim: rgba(16, 17, 20, 0.86);
+  --divider-line: rgba(230, 232, 235, 0.92);
+  --kw: #8ab4f8;
+  --str: #81c995;
+  --cmt: #7f858d;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+  background: var(--surface);
+  color: var(--text);
+  font-family: "Google Sans", "Roboto", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system,
+    BlinkMacSystemFont, sans-serif;
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  min-width: 320px;
+}
+
+.mono {
+  font-family: "Roboto Mono", "Cascadia Code", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo,
+    Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+}

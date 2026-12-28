@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Iris Trace Hub</title>
+<script>
+(function() {
+  try {
+    var saved = localStorage.getItem('iris-trace-theme');
+    if (saved === 'dark' || saved === 'light') {
+      document.documentElement.setAttribute('data-theme', saved);
+    } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+      document.documentElement.setAttribute('data-theme', 'dark');
+    }
+  } catch (e) {}
+})();
+window.__IRIS_HUB_CONFIG__ = __HUB_CONFIG_JSON__;
+</script>
+</head>
+<body>
+<div class="hub-shell" id="hubShell">
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="brand">
+        <svg class="brand-logo" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.6" opacity="0.82"/>
+          <circle cx="12" cy="12" r="3" fill="var(--accent)"/>
+        </svg>
+        <span>Iris <span class="sub">Trace Hub</span></span>
+      </div>
+      <span class="sep-v" aria-hidden="true"></span>
+      <span class="root-path mono" id="rootPath"></span>
+    </div>
+    <div class="topbar-right">
+      <button type="button" class="ghost-btn" id="refreshBtn" title="Refresh trace runs">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+        <span class="refresh-label">Refresh</span>
+      </button>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="Toggle color theme" title="Toggle Light / Dark theme">
+        <span id="themeIcon" aria-hidden="true"></span>
+      </button>
+    </div>
+  </header>
+
+  <main class="content">
+    <section class="dropzone" id="dropzone" aria-label="Open local trace folder or file">
+      <div class="drop-text">
+        <span class="drop-title">Open a local trace folder or <span class="mono">trace.jsonl</span></span>
+        <span class="drop-sub">Loaded 100% client-side in your browser — no files are uploaded or exposed by the server.</span>
+      </div>
+      <div class="drop-actions">
+        <input type="file" id="folderInput" webkitdirectory multiple hidden />
+        <input type="file" id="fileInput" accept=".jsonl,.json,text/plain" hidden />
+        <button type="button" class="primary-btn" id="openFolderBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+          <span>Open Folder</span>
+        </button>
+        <button type="button" class="ghost-btn" id="openFileBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+          <span>Open trace.jsonl</span>
+        </button>
+      </div>
+    </section>
+
+    <div class="error-banner" id="errorBanner" hidden role="alert"></div>
+
+    <section aria-label="Available trace reports">
+      <div class="section-head">
+        <span class="section-title">Available Reports</span>
+        <span class="section-meta tnum" id="runCountMeta"></span>
+      </div>
+      <div class="table-wrap" id="runsMount"></div>
+    </section>
+  </main>
+</div>
+
+<iframe id="localViewerFrame" class="viewer-frame" hidden title="Local Iris Trace Viewer"></iframe>
+
+<script type="module" src="/src/hub/main.ts"></script>
+</body>
+</html>

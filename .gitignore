@@ -12,3 +12,5 @@ build/
 .iris_experience/
 .iris_traces/
 .env
+trace-ui/node_modules/
+trace-ui/dist/
