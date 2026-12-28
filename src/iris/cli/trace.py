@@ -7,10 +7,9 @@ from pathlib import Path
 from typing import Annotated, Any
 
 import typer
-from dotenv import load_dotenv
 
 from iris.cli._format import cli_guard, emit_json, render_trace_list
-from iris.core.config import IrisConfig
+from iris.cli._options import JsonOpt, TraceDirOpt, load_config
 from iris.core.errors import IrisError
 from iris.trace.server import serve_traces
 from iris.trace.viewer import (
@@ -26,20 +25,6 @@ trace_app = typer.Typer(
     help="Inspect and open interactive HTML trace reports.",
     no_args_is_help=True,
 )
-
-TraceDirOpt = Annotated[
-    Path | None,
-    typer.Option("--trace-dir", help="Visual trace output dir (default: IRIS_TRACE_DIR)."),
-]
-JsonOpt = Annotated[
-    bool,
-    typer.Option("--json", help="Emit strict machine-readable JSON output."),
-]
-
-
-def _load_config() -> IrisConfig:
-    load_dotenv(Path.cwd() / ".env")
-    return IrisConfig()
 
 
 def _resolve_trace_target(
@@ -57,7 +42,7 @@ def _resolve_trace_target(
             return resolved.parent, resolved
         return resolved, None
 
-    cfg = _load_config()
+    cfg = load_config()
     root = (trace_root or cfg.trace_dir or cfg.trace.output_dir).resolve()
     if not root.exists():
         raise IrisError(f"No trace runs found under {root}")
@@ -72,7 +57,7 @@ def _resolve_trace_target(
 def trace_list(trace_dir: TraceDirOpt = None, json_output: JsonOpt = False) -> None:
     """List recorded trace runs with step count, latency, token usage, and drift KPIs."""
     with cli_guard(json_output=json_output):
-        cfg = _load_config()
+        cfg = load_config()
         root = trace_dir or cfg.trace_dir or cfg.trace.output_dir
         runs = list_trace_runs(root)
         items = [{"run_dir": r["run_dir"], "summary": r["summary"]} for r in runs]

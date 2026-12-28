@@ -209,7 +209,7 @@ async def test_mcp_server_tool_calls_end_to_end(
 
 
 def test_cli_mcp_command_delegates_to_run_mcp_server(mocker: MockerFixture) -> None:
-    mock_run = mocker.patch("iris.cli.app.run_mcp_server")
+    mock_run = mocker.patch("iris.cli.serving.run_mcp_server")
     runner = CliRunner()
     res = runner.invoke(
         app,

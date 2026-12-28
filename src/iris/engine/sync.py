@@ -14,8 +14,6 @@ from dotenv import load_dotenv
 from pydantic import BaseModel
 from pydantic_ai.models import Model
 
-from iris.cache.experience import LocalExperienceStore
-from iris.cache.visual import VisualPatchCache
 from iris.core.config import IrisConfig
 from iris.core.errors import IrisError
 from iris.core.protocols import (
@@ -38,19 +36,18 @@ from iris.core.types import (
 )
 from iris.drivers import (
     close_process,
-    create_driver,
     focus_window,
     get_window_rect,
     is_process_running,
     launch_app,
 )
 from iris.engine.agent import AsyncAgent
+from iris.engine.factory import build_agent as build_agent
+from iris.engine.factory import build_primitives as build_primitives
 from iris.engine.memory import SlidingWindowMemory
 from iris.engine.primitives import AsyncPrimitives
 from iris.grounders import create_grounder
-from iris.grounders.cached import CachingGrounder
 from iris.trace.local import LocalArtifactTracer
-from iris.vision.pydantic_ai import PydanticAIVisionProvider
 
 
 def run_sync[TResult](coro: Coroutine[Any, Any, TResult]) -> TResult:
@@ -63,106 +60,6 @@ def run_sync[TResult](coro: Coroutine[Any, Any, TResult]) -> TResult:
     raise IrisError(
         "Cannot call synchronous Iris API inside a running asyncio event loop. "
         "Use `AsyncPrimitives` / `AsyncAgent` with `await` instead."
-    )
-
-
-def build_primitives(
-    *,
-    driver: Driver | None = None,
-    grounder: Grounder | str | None = None,
-    vision: VisionProvider | str | Model | None = None,
-    cache: ActionCache | Path | str | None = None,
-    tracer: Tracer | Path | str | None = None,
-    trace_run_name: str | None = None,
-    confirmation_hook: ConfirmationHook | None = None,
-    config: IrisConfig | None = None,
-) -> AsyncPrimitives:
-    """Assemble an `AsyncPrimitives` instance from ergonomic configs or explicit Protocols."""
-    resolved_config = config or IrisConfig()
-    resolved_driver = driver or create_driver(
-        resolved_config.driver_kind,
-        config=resolved_config.driver,
-        adb_serial=resolved_config.adb_serial,
-        adb_path=resolved_config.adb_path,
-        adb_server_port=resolved_config.adb_server_port,
-    )
-
-    resolved_grounder: Grounder | None = (
-        create_grounder(resolved_config, base_url=grounder)
-        if isinstance(grounder, str)
-        else grounder
-    )
-    resolved_cache: ActionCache | None = (
-        VisualPatchCache(cache_dir=cache) if isinstance(cache, (str, Path)) else cache
-    )
-    if resolved_grounder is not None and resolved_cache is not None:
-        resolved_grounder = CachingGrounder(resolved_grounder, resolved_cache)
-
-    resolved_vision: VisionProvider | None = (
-        PydanticAIVisionProvider(
-            vision,
-            thinking_budget=resolved_config.vision_thinking_budget,
-        )
-        if isinstance(vision, (str, Model))
-        else vision
-    )
-    resolved_tracer: Tracer | None = (
-        LocalArtifactTracer(
-            tracer,
-            run_name=trace_run_name,
-            max_image_size=resolved_config.trace.max_image_size,
-            async_writes=resolved_config.trace.async_writes,
-        )
-        if isinstance(tracer, (str, Path))
-        else tracer
-    )
-
-    return AsyncPrimitives(
-        driver=resolved_driver,
-        grounder=resolved_grounder,
-        vision=resolved_vision,
-        tracer=resolved_tracer,
-        confirmation_hook=confirmation_hook,
-        config=resolved_config,
-    )
-
-
-def build_agent(
-    *,
-    driver: Driver | None = None,
-    grounder: Grounder | str | None = None,
-    vision: VisionProvider | str | Model | None = None,
-    cache: ActionCache | Path | str | None = None,
-    tracer: Tracer | Path | str | None = None,
-    trace_run_name: str | None = None,
-    experience: ExperienceStore | Path | str | None = None,
-    confirmation_hook: ConfirmationHook | None = None,
-    config: IrisConfig | None = None,
-    memory: SlidingWindowMemory | None = None,
-) -> AsyncAgent:
-    """Assemble an `AsyncAgent` from ergonomic configs or explicit Protocols."""
-    primitives = build_primitives(
-        driver=driver,
-        grounder=grounder,
-        vision=vision,
-        cache=cache,
-        tracer=tracer,
-        trace_run_name=trace_run_name,
-        confirmation_hook=confirmation_hook,
-        config=config,
-    )
-    resolved_exp: ExperienceStore | None = (
-        LocalExperienceStore(experience) if isinstance(experience, (str, Path)) else experience
-    )
-    return AsyncAgent(
-        driver=primitives.driver,
-        grounder=primitives.grounder,
-        vision=primitives.vision,
-        tracer=primitives.tracer,
-        confirmation_hook=confirmation_hook,
-        config=primitives.config,
-        memory=memory,
-        experience_store=resolved_exp,
     )
 
 
@@ -420,9 +317,7 @@ class Iris(_SyncEngineBase[AsyncAgent]):
         auto_from_env = driver is None and config is None
         if auto_from_env:
             load_dotenv(Path.cwd() / ".env")
-        cfg = config or IrisConfig()
-        if dry_run is not None and dry_run != cfg.dry_run:
-            cfg = cfg.model_copy(update={"dry_run": dry_run})
+        cfg = (config or IrisConfig()).with_overrides(dry_run=dry_run)
 
         resolved_grounder: Grounder | str | None
         if isinstance(grounder, _UnsetType):

@@ -3,32 +3,29 @@
 from __future__ import annotations
 
 import asyncio
-import base64
-import binascii
 import contextlib
 import contextvars
-import gc
-import hashlib
-import importlib
 import inspect
 import logging
-import math
-import shutil
-import sys
+import sys as sys
 import time
 import uuid
-import warnings
-from collections import deque
-from collections.abc import AsyncIterator, Mapping, Sequence
-from datetime import UTC, datetime
-from io import BytesIO
+from collections.abc import AsyncIterator, Mapping
 from pathlib import Path
-from typing import Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any
 
-from PIL import Image, UnidentifiedImageError
-from pydantic import BaseModel, ConfigDict, Field
+from PIL import Image
+
+if TYPE_CHECKING:
+    from fastapi import FastAPI
 
 from iris.core.errors import GroundingError
+from iris.serving.molmo_backend import (
+    TransformersMolmoBackend as TransformersMolmoBackend,
+)
+from iris.serving.molmo_backend import (
+    export_quantized_molmo as export_quantized_molmo,
+)
 from iris.serving.molmo_kernels import (
     _apply_linux_torch_compile as _apply_linux_torch_compile,
 )
@@ -47,6 +44,60 @@ from iris.serving.molmo_kernels import (
 from iris.serving.molmo_kernels import (
     check_local_molmo_dependencies as check_local_molmo_dependencies,
 )
+from iris.serving.molmo_metrics import (
+    _percentile as _percentile,
+)
+from iris.serving.molmo_metrics import (
+    _ServerMetrics as _ServerMetrics,
+)
+from iris.serving.molmo_metrics import (
+    _summarize_latencies as _summarize_latencies,
+)
+from iris.serving.molmo_schemas import (
+    _DEFAULT_4BIT_SKIP_MODULES as _DEFAULT_4BIT_SKIP_MODULES,
+)
+from iris.serving.molmo_schemas import (
+    MOLMO_PROFILES as MOLMO_PROFILES,
+)
+from iris.serving.molmo_schemas import (
+    LatencySummary as LatencySummary,
+)
+from iris.serving.molmo_schemas import (
+    MolmoHealthResponse as MolmoHealthResponse,
+)
+from iris.serving.molmo_schemas import (
+    MolmoPredictRequest as MolmoPredictRequest,
+)
+from iris.serving.molmo_schemas import (
+    MolmoPredictResponse as MolmoPredictResponse,
+)
+from iris.serving.molmo_schemas import (
+    MolmoProfile as MolmoProfile,
+)
+from iris.serving.molmo_schemas import (
+    MolmoProfileSettings as MolmoProfileSettings,
+)
+from iris.serving.molmo_schemas import (
+    MolmoRequestRecord as MolmoRequestRecord,
+)
+from iris.serving.molmo_schemas import (
+    MolmoStatsResponse as MolmoStatsResponse,
+)
+from iris.serving.molmo_schemas import (
+    PointingBackend as PointingBackend,
+)
+from iris.serving.molmo_schemas import (
+    QuantBackend as QuantBackend,
+)
+from iris.serving.molmo_schemas import (
+    decode_base64_image as _decode_base64_image,
+)
+from iris.serving.molmo_schemas import (
+    decode_image_bytes as _decode_image_bytes,
+)
+from iris.serving.molmo_schemas import (
+    resolve_molmo_profile as resolve_molmo_profile,
+)
 
 logger = logging.getLogger(__name__)
 _REQUEST_ID_CTX: contextvars.ContextVar[str] = contextvars.ContextVar(
@@ -56,835 +107,10 @@ _EXTRA_HEADERS_CTX: contextvars.ContextVar[dict[str, str] | None] = contextvars.
     "molmo_extra_headers", default=None
 )
 
-# Keep vision encoder (`vit`), vision-language connector (`connector`, `build_vit_embedding`),
-# pointing head (`point_predictor`), and output head (`lm_head`) in full precision (BF16)
-# when 4-bit NF4 quantization is enabled; quantizing these modules degrades spatial
-# grounding accuracy noticeably while saving very little VRAM.
-_DEFAULT_4BIT_SKIP_MODULES: list[str] = [
-    "vit",
-    "connector",
-    "build_vit_embedding",
-    "point_predictor",
-    "lm_head",
-]
-
-
-class MolmoPredictRequest(BaseModel):
-    """HTTP request payload accepted by `POST /predict`."""
-
-    prompt: str
-    image_base64: str
-    max_new_tokens: int = Field(default=48, ge=1, le=2048)
-    max_image_size: int = Field(default=1024, ge=64, le=4096)
-
-
-class MolmoPredictResponse(BaseModel):
-    """HTTP response payload returned by `POST /predict`."""
-
-    generated_text: str
-    points: list[list[float]]
-    image_size: tuple[int, int]
-    full_time_seconds: float
-    preprocess_time_seconds: float
-    infer_time_seconds: float
-    postprocess_time_seconds: float
-    kv_cache_hit: bool = False
-
-
-class MolmoHealthResponse(BaseModel):
-    """HTTP response payload returned by `GET /health`."""
-
-    status: str
-    model_loaded: bool
-    model_path: str
-    device: str
-    uptime_seconds: float = 0.0
-    in_flight: int = 0
-    vram_allocated_gb: float | None = None
-
-
-class LatencySummary(BaseModel):
-    """Percentile and range summary (milliseconds) over a rolling request window."""
-
-    count: int = 0
-    avg_ms: float = 0.0
-    p50_ms: float = 0.0
-    p95_ms: float = 0.0
-    p99_ms: float = 0.0
-    min_ms: float = 0.0
-    max_ms: float = 0.0
-
-
-class MolmoRequestRecord(BaseModel):
-    """Summary of a single completed `/predict` request for diagnostics."""
-
-    request_id: str
-    timestamp: str
-    status: int
-    prompt: str
-    image_size: tuple[int, int] | None = None
-    num_points: int = 0
-    kv_cache_hit: bool = False
-    queue_wait_ms: float = 0.0
-    prep_ms: float = 0.0
-    infer_ms: float = 0.0
-    post_ms: float = 0.0
-    full_ms: float = 0.0
-    error: str | None = None
-
-
-class MolmoStatsResponse(BaseModel):
-    """Real-time latency, throughput, cache, and GPU VRAM telemetry for `GET /stats`."""
-
-    uptime_seconds: float
-    model_loaded: bool
-    model_path: str
-    device: str
-    total_requests: int
-    success_requests: int
-    error_requests: int
-    in_flight: int
-    kv_cache_hits: int
-    kv_cache_misses: int
-    kv_cache_hit_rate: float
-    window_size: int
-    infer_latency: LatencySummary
-    full_latency: LatencySummary
-    queue_wait_latency: LatencySummary
-    gpu_name: str | None = None
-    vram_allocated_gb: float | None = None
-    vram_reserved_gb: float | None = None
-    vram_peak_gb: float | None = None
-    recent_requests: list[MolmoRequestRecord] = Field(default_factory=list)
-
-
-class PointingBackend(Protocol):
-    """Protocol abstracting model lifecycle and inference for `create_molmo_app`."""
-
-    @property
-    def is_loaded(self) -> bool: ...
-
-    @property
-    def model_path(self) -> str: ...
-
-    @property
-    def device(self) -> str: ...
-
-    def load(self) -> None: ...
-
-    def unload(self) -> None: ...
-
-    def predict(
-        self,
-        image: Image.Image,
-        prompt: str,
-        *,
-        max_new_tokens: int = 48,
-        max_image_size: int = 1024,
-    ) -> MolmoPredictResponse: ...
-
-
-def _decode_image_bytes(raw: bytes) -> Image.Image:
-    if not raw:
-        raise ValueError("Empty image payload.")
-    try:
-        with Image.open(BytesIO(raw)) as opened:
-            return opened.convert("RGB")
-    except (UnidentifiedImageError, OSError) as exc:
-        raise ValueError(f"Unable to decode image bytes: {exc}") from exc
-
-
-def _decode_base64_image(image_base64: str) -> Image.Image:
-    try:
-        raw = base64.b64decode(image_base64, validate=True)
-    except (binascii.Error, ValueError) as exc:
-        raise ValueError(f"Invalid base64 image payload: {exc}") from exc
-    return _decode_image_bytes(raw)
-
-
-QuantBackend = Literal["bnb4", "torchao-fp8", "none"]
-MolmoProfile = Literal["balanced", "fast", "turbo", "fp8"]
-
-
-class MolmoProfileSettings(BaseModel):
-    """Resolved backend settings for a named `serve-molmo` performance profile."""
-
-    model_config = ConfigDict(frozen=True)
-
-    quant_backend: QuantBackend
-    cpu_offload: bool
-    max_crops: int
-    early_stop: bool
-    dual_path_int4: bool
-    kv_prefix_cache: bool
-    compile_model: bool
-
-
-MOLMO_PROFILES: dict[MolmoProfile, MolmoProfileSettings] = {
-    "balanced": MolmoProfileSettings(
-        quant_backend="bnb4",
-        cpu_offload=False,
-        max_crops=6,
-        early_stop=True,
-        dual_path_int4=False,
-        kv_prefix_cache=False,
-        compile_model=False,
-    ),
-    "fast": MolmoProfileSettings(
-        quant_backend="bnb4",
-        cpu_offload=False,
-        max_crops=6,
-        early_stop=True,
-        dual_path_int4=True,
-        kv_prefix_cache=False,
-        compile_model=False,
-    ),
-    "turbo": MolmoProfileSettings(
-        quant_backend="bnb4",
-        cpu_offload=False,
-        max_crops=6,
-        early_stop=True,
-        dual_path_int4=True,
-        kv_prefix_cache=True,
-        compile_model=False,
-    ),
-    "fp8": MolmoProfileSettings(
-        quant_backend="torchao-fp8",
-        cpu_offload=False,
-        max_crops=6,
-        early_stop=True,
-        dual_path_int4=False,
-        kv_prefix_cache=False,
-        compile_model=True,
-    ),
-}
-
-
-def resolve_molmo_profile(
-    profile: MolmoProfile = "turbo",
-    *,
-    load_in_4bit: bool | None = None,
-    cpu_offload: bool | None = None,
-    max_crops: int | None = None,
-    early_stop: bool | None = None,
-    dual_path_int4: bool | None = None,
-    kv_prefix_cache: bool | None = None,
-    quant_backend: QuantBackend | None = None,
-    compile_model: bool | None = None,
-) -> MolmoProfileSettings:
-    """Resolve a named profile with optional explicit per-parameter overrides."""
-    base = MOLMO_PROFILES[profile]
-    resolved_qb: QuantBackend = base.quant_backend
-    if quant_backend is not None:
-        resolved_qb = quant_backend
-    elif load_in_4bit is not None:
-        resolved_qb = "bnb4" if load_in_4bit else "none"
-
-    return MolmoProfileSettings(
-        quant_backend=resolved_qb,
-        cpu_offload=base.cpu_offload if cpu_offload is None else cpu_offload,
-        max_crops=base.max_crops if max_crops is None else max_crops,
-        early_stop=base.early_stop if early_stop is None else early_stop,
-        dual_path_int4=base.dual_path_int4 if dual_path_int4 is None else dual_path_int4,
-        kv_prefix_cache=base.kv_prefix_cache if kv_prefix_cache is None else kv_prefix_cache,
-        compile_model=base.compile_model if compile_model is None else compile_model,
-    )
-
-
-class TransformersMolmoBackend:
-    """Native PyTorch + Transformers backend for `MolmoPoint-GUI-8B` (Windows & Linux).
-
-    Applies verified zero-accuracy-loss optimizations natively on Windows & Linux:
-    - Explicit `torch.bfloat16` dtype & `float32_attention=False` (fixes FP32 config default)
-    - 4-bit NF4 quantization skipping vision/connector/pointing/lm_head layers (~7.3 GB peak VRAM)
-    - Pre-fused `Molmo2Embedding` and `ExtendedLmHead` (eliminates 2.5 GB/token GPU copies)
-    - Early stopping on `no_more_points_token_id` (~9 tokens instead of 25-35)
-    - Optional DualPath INT4 (`dual_path_int4=True`: bnb4 prefill + CUDA TinyGEMM decode, ~435ms)
-    - Optional O(1) same-screenshot KV-Prefix cache (`kv_prefix_cache=True`: ~268ms warm queries)
-    - Optional Linux/WSL2 advanced mode (`quant_backend="torchao-fp8"`, `compile_model=True`)
-    """
-
-    def __init__(
-        self,
-        model_path: str | Path = "allenai/MolmoPoint-GUI-8B",
-        *,
-        load_in_4bit: bool = True,
-        cpu_offload: bool = True,
-        max_crops: int = 6,
-        early_stop: bool = True,
-        dual_path_int4: bool = False,
-        kv_prefix_cache: bool = False,
-        quant_backend: QuantBackend | None = None,
-        compile_model: bool = False,
-        warmup: bool = True,
-    ) -> None:
-        raw_path = str(model_path)
-        self._model_path = (
-            str(Path(raw_path).expanduser()) if raw_path.startswith("~") else raw_path
-        )
-        resolved_quant: QuantBackend = (
-            quant_backend if quant_backend is not None else ("bnb4" if load_in_4bit else "none")
-        )
-        self._quant_backend: QuantBackend = resolved_quant
-        self._load_in_4bit = resolved_quant == "bnb4"
-        self._cpu_offload = cpu_offload
-        self._max_crops = max_crops
-        self._early_stop = early_stop
-        self._dual_path_int4 = dual_path_int4
-        self._kv_prefix_cache = kv_prefix_cache
-        self._compile_model = compile_model
-        self._warmup = warmup
-        self._model: Any = None
-        self._processor: Any = None
-        self._device: str = "unloaded"
-        self._cached_prefix: dict[str, Any] | None = None
-
-    @property
-    def is_loaded(self) -> bool:
-        return self._model is not None and self._processor is not None
-
-    @property
-    def model_path(self) -> str:
-        return self._model_path
-
-    @property
-    def device(self) -> str:
-        return self._device
-
-    def load(self) -> None:
-        check_local_molmo_dependencies(require_bitsandbytes=self._quant_backend == "bnb4")
-        if self._quant_backend == "torchao-fp8" and importlib.util.find_spec("torchao") is None:
-            raise GroundingError(
-                "`quant_backend='torchao-fp8'` requires `torchao` (`uv pip install torchao`)."
-            )
-        if self._compile_model and sys.platform != "linux":
-            raise GroundingError(
-                "`compile_model=True` (--compile) is an advanced Linux/WSL2 option requiring "
-                "Triton. On Windows native, omit `--compile` (use `--dual-path-int4` instead)."
-            )
-
-        import torch
-        from transformers import (
-            AutoConfig,
-            AutoModelForImageTextToText,
-            AutoProcessor,
-            BitsAndBytesConfig,
-        )
-
-        use_cuda = bool(torch.cuda.is_available())
-        if use_cuda:
-            torch.backends.cuda.matmul.allow_tf32 = True
-            torch.backends.cudnn.allow_tf32 = True
-
-        config = AutoConfig.from_pretrained(self._model_path, trust_remote_code=True)
-        is_prequantized = getattr(config, "quantization_config", None) is not None
-
-        quant_cfg: Any = None
-        if self._quant_backend == "bnb4" and not is_prequantized:
-            if not use_cuda:
-                raise GroundingError(
-                    "4-bit NF4 quantization requires CUDA, but torch.cuda.is_available() is False. "
-                    "Ensure PyTorch CUDA wheels are installed (`uv sync --extra molmo-local`) or "
-                    "pass `--no-4bit`."
-                )
-            quant_cfg = BitsAndBytesConfig(
-                load_in_4bit=True,
-                bnb_4bit_quant_type="nf4",
-                bnb_4bit_use_double_quant=True,
-                bnb_4bit_compute_dtype=torch.bfloat16,
-                llm_int8_enable_fp32_cpu_offload=self._cpu_offload,
-                llm_int8_skip_modules=_DEFAULT_4BIT_SKIP_MODULES,
-            )
-        elif self._quant_backend == "torchao-fp8" and not is_prequantized:
-            if not use_cuda:
-                raise GroundingError("`torchao-fp8` quantization requires CUDA.")
-            from torchao.quantization import Float8DynamicActivationFloat8WeightConfig
-            from transformers import TorchAoConfig
-
-            quant_cfg = TorchAoConfig(
-                quant_type=Float8DynamicActivationFloat8WeightConfig(),
-                modules_to_not_convert=_DEFAULT_4BIT_SKIP_MODULES,
-            )
-
-        device_map: Any = None
-        if use_cuda:
-            device_map = "auto" if self._cpu_offload else {"": 0}
-
-        if use_cuda:
-            # Disable forced FP32 attention in ViT/adapter so native BF16 SDPA runs on GPU
-            if hasattr(config, "vit_config") and hasattr(config.vit_config, "float32_attention"):
-                config.vit_config.float32_attention = False
-            if hasattr(config, "adapter_config") and hasattr(
-                config.adapter_config, "float32_attention"
-            ):
-                config.adapter_config.float32_attention = False
-
-        with warnings.catch_warnings():
-            warnings.filterwarnings("ignore", category=SyntaxWarning)
-            self._processor = AutoProcessor.from_pretrained(
-                self._model_path,
-                trust_remote_code=True,
-                padding_side="left",
-                use_fast=False,
-            )
-            if hasattr(self._processor, "image_processor") and hasattr(
-                self._processor.image_processor, "max_crops"
-            ):
-                self._processor.image_processor.max_crops = self._max_crops
-
-            # Note: MolmoPoint's config.json declares `"dtype": "float32"`. Passing explicit
-            # `torch.bfloat16` on CUDA prevents unquantized modules (embeddings, ViT, lm_head)
-            # from loading in FP32, cutting peak VRAM by ~4.8 GB and speeding up inference ~33%
-            # with zero measured accuracy loss.
-            load_kwargs: dict[str, Any] = {
-                "config": config,
-                "trust_remote_code": True,
-                "device_map": device_map,
-                "dtype": torch.bfloat16 if use_cuda else "auto",
-                "low_cpu_mem_usage": True,
-            }
-            if quant_cfg is not None:
-                load_kwargs["quantization_config"] = quant_cfg
-
-            self._model = AutoModelForImageTextToText.from_pretrained(
-                self._model_path,
-                **load_kwargs,
-            )
-        _fuse_molmo_embeddings_and_lm_head(self._model)
-        if self._dual_path_int4 and use_cuda and self._quant_backend == "bnb4":
-            _upgrade_bnb4_to_dualpath_int4(self._model)
-        if self._compile_model and use_cuda:
-            _apply_linux_torch_compile(
-                self._model,
-                compile_llm_linears=self._quant_backend == "torchao-fp8",
-            )
-        self._cached_prefix = None
-        self._device = str(getattr(self._model, "device", "cuda" if use_cuda else "cpu"))
-        if self._warmup and use_cuda:
-            self._run_warmup()
-
-    def _run_warmup(self) -> None:
-        """Run a lightweight dummy inference pass to JIT-compile CUDA/cuBLASLt/TinyGEMM kernels.
-
-        Eliminates the ~8-12s cold-start spike on the first real user `/predict` call.
-        Clears the KV-prefix cache afterward so the dummy image is not retained.
-        """
-        t0 = time.perf_counter()
-        try:
-            dummy = Image.new("RGB", (640, 360), color=(32, 32, 32))
-            self.predict(
-                dummy,
-                "Point to the center",
-                max_new_tokens=4,
-                max_image_size=640,
-            )
-            logger.info("MolmoPoint CUDA warmup finished in %.2fs", time.perf_counter() - t0)
-        except Exception:
-            logger.warning(
-                "MolmoPoint CUDA warmup failed; continuing without warmup",
-                exc_info=True,
-            )
-        finally:
-            self._cached_prefix = None
-
-    def unload(self) -> None:
-        self._cached_prefix = None
-        self._model = None
-        self._processor = None
-        self._device = "unloaded"
-        gc.collect()
-        with contextlib.suppress(ImportError):
-            import torch
-
-            if torch.cuda.is_available():
-                torch.cuda.empty_cache()
-
-    def predict(
-        self,
-        image: Image.Image,
-        prompt: str,
-        *,
-        max_new_tokens: int = 48,
-        max_image_size: int = 1024,
-    ) -> MolmoPredictResponse:
-        if not self.is_loaded:
-            raise GroundingError("MolmoPoint model is not loaded yet.")
-
-        import torch
-
-        start_full = time.perf_counter()
-        img = image if image.mode == "RGB" else image.convert("RGB")
-        if max(img.size) > max_image_size:
-            img = img.copy()
-            img.thumbnail((max_image_size, max_image_size), Image.Resampling.LANCZOS)
-        sent_size = (img.width, img.height)
-
-        # Place image before text when KV-Prefix caching is enabled so repeated queries
-        # on the same screenshot share ~99% of input tokens and skip ViT + visual prefill.
-        content: list[dict[str, Any]] = (
-            [{"type": "image", "image": img}, {"type": "text", "text": prompt}]
-            if self._kv_prefix_cache
-            else [{"type": "text", "text": prompt}, {"type": "image", "image": img}]
-        )
-        messages = [{"role": "user", "content": content}]
-        image_hash = (
-            hashlib.sha256(img.tobytes()).hexdigest() if self._kv_prefix_cache else ""
-        )
-
-        inputs: dict[str, Any] | None = None
-        output: Any = None
-        generated_tokens: Any = None
-        try:
-            start_prep = time.perf_counter()
-            raw_inputs = self._processor.apply_chat_template(
-                messages,
-                tokenize=True,
-                add_generation_prompt=True,
-                return_tensors="pt",
-                return_dict=True,
-                padding=True,
-                return_pointing_metadata=True,
-            )
-            metadata = raw_inputs.pop("metadata")
-            model_device = getattr(self._model, "device", "cpu")
-            inputs = {k: v.to(model_device) for k, v in raw_inputs.items()}
-            prep_time = time.perf_counter() - start_prep
-
-            start_infer = time.perf_counter()
-            autocast_ctx: Any = (
-                torch.autocast("cuda", dtype=torch.bfloat16)
-                if torch.cuda.is_available()
-                else contextlib.nullcontext()
-            )
-            stopping = (
-                _build_no_more_points_stopping_criteria(self._model, inputs)
-                if self._early_stop
-                else None
-            )
-            gen_kwargs: dict[str, Any] = {
-                "logits_processor": self._model.build_logit_processor_from_inputs(inputs),
-                "max_new_tokens": max_new_tokens,
-                "do_sample": False,
-            }
-            if stopping is not None:
-                gen_kwargs["stopping_criteria"] = stopping
-
-            kv_cache_hit = False
-            with torch.inference_mode(), autocast_ctx:
-                if self._kv_prefix_cache and hasattr(self._model.config, "image_end_token_id"):
-                    img_end = (
-                        inputs["input_ids"][0] == self._model.config.image_end_token_id
-                    ).nonzero(as_tuple=False)
-                    if img_end.numel() > 0:
-                        prefix_len = int(img_end[-1].item()) + 1
-                        if (
-                            self._cached_prefix is None
-                            or self._cached_prefix["hash"] != image_hash
-                            or self._cached_prefix["prefix_len"] != prefix_len
-                        ):
-                            pref_out = self._model(
-                                input_ids=inputs["input_ids"][:, :prefix_len],
-                                attention_mask=inputs["attention_mask"][:, :prefix_len],
-                                cache_position=torch.arange(prefix_len, device=model_device),
-                                pixel_values=inputs["pixel_values"],
-                                image_token_pooling=inputs["image_token_pooling"],
-                                image_grids=inputs["image_grids"],
-                                image_num_crops=inputs["image_num_crops"],
-                                use_cache=True,
-                            )
-                            self._cached_prefix = {
-                                "hash": image_hash,
-                                "prefix_len": prefix_len,
-                                "kv": pref_out.past_key_values,
-                                "image_data": pref_out.image_data,
-                            }
-                        else:
-                            kv_cache_hit = True
-                        kv_cache = self._cached_prefix["kv"]
-                        full_len = int(inputs["input_ids"].shape[1])
-                        if full_len - prefix_len > 1:
-                            self._model.model(
-                                input_ids=inputs["input_ids"][:, prefix_len : full_len - 1],
-                                attention_mask=inputs["attention_mask"][:, : full_len - 1],
-                                past_key_values=kv_cache,
-                                cache_position=torch.arange(
-                                    prefix_len, full_len - 1, device=model_device
-                                ),
-                                use_cache=True,
-                            )
-                        output = self._model.generate(
-                            input_ids=inputs["input_ids"],
-                            attention_mask=inputs["attention_mask"],
-                            past_key_values=kv_cache,
-                            image_data=self._cached_prefix["image_data"],
-                            **gen_kwargs,
-                        )
-                        kv_cache.crop(prefix_len)
-                    else:
-                        output = self._model.generate(**inputs, **gen_kwargs)
-                else:
-                    output = self._model.generate(**inputs, **gen_kwargs)
-            infer_time = time.perf_counter() - start_infer
-
-            start_post = time.perf_counter()
-            generated_tokens = output[:, inputs["input_ids"].size(1) :]
-            generated_text = str(
-                self._processor.post_process_image_text_to_text(
-                    generated_tokens,
-                    skip_special_tokens=False,
-                    clean_up_tokenization_spaces=False,
-                )[0]
-            )
-            raw_points = self._model.extract_image_points(
-                generated_text,
-                metadata["token_pooling"],
-                metadata["subpatch_mapping"],
-                metadata["image_sizes"],
-            )
-            points = [[float(v) for v in point] for point in raw_points]
-            post_time = time.perf_counter() - start_post
-            full_time = time.perf_counter() - start_full
-
-            return MolmoPredictResponse(
-                generated_text=generated_text,
-                points=points,
-                image_size=sent_size,
-                full_time_seconds=full_time,
-                preprocess_time_seconds=prep_time,
-                infer_time_seconds=infer_time,
-                postprocess_time_seconds=post_time,
-                kv_cache_hit=kv_cache_hit,
-            )
-        except torch.cuda.OutOfMemoryError:
-            gc.collect()
-            if torch.cuda.is_available():
-                torch.cuda.empty_cache()
-            raise
-        finally:
-            del inputs, output, generated_tokens
-
-
-def export_quantized_molmo(
-    model_path: str | Path,
-    output_dir: str | Path,
-) -> Path:
-    """Export a self-contained ~6.6 GB pre-quantized 4-bit NF4 + BF16 MolmoPoint checkpoint.
-
-    Shrinking the 33 GB FP32 checkpoint offline cuts disk usage by ~5x and reduces
-    subsequent `iris serve-molmo` startup time from ~35 s down to ~6 s natively on
-    Windows & Linux.
-    """
-    check_local_molmo_dependencies(require_bitsandbytes=True)
-    import torch
-    from transformers import (
-        AutoConfig,
-        AutoModelForImageTextToText,
-        BitsAndBytesConfig,
-    )
-
-    if not torch.cuda.is_available():
-        raise GroundingError(
-            "Exporting a 4-bit NF4 quantized MolmoPoint checkpoint requires CUDA."
-        )
-
-    raw_src = str(model_path)
-    src_str = str(Path(raw_src).expanduser()) if raw_src.startswith("~") else raw_src
-    out_path = Path(output_dir).expanduser()
-    out_path.mkdir(parents=True, exist_ok=True)
-
-    config = AutoConfig.from_pretrained(src_str, trust_remote_code=True)
-    if hasattr(config, "vit_config") and hasattr(config.vit_config, "float32_attention"):
-        config.vit_config.float32_attention = False
-    if hasattr(config, "adapter_config") and hasattr(config.adapter_config, "float32_attention"):
-        config.adapter_config.float32_attention = False
-
-    quant_cfg = BitsAndBytesConfig(
-        load_in_4bit=True,
-        bnb_4bit_quant_type="nf4",
-        bnb_4bit_use_double_quant=True,
-        bnb_4bit_compute_dtype=torch.bfloat16,
-        llm_int8_enable_fp32_cpu_offload=False,
-        llm_int8_skip_modules=_DEFAULT_4BIT_SKIP_MODULES,
-    )
-    model = AutoModelForImageTextToText.from_pretrained(
-        src_str,
-        config=config,
-        trust_remote_code=True,
-        device_map={"": 0},
-        quantization_config=quant_cfg,
-        dtype=torch.bfloat16,
-        low_cpu_mem_usage=True,
-    )
-    model.save_pretrained(out_path)
-    del model
-    gc.collect()
-    torch.cuda.empty_cache()
-
-    src_dir = Path(src_str)
-    if src_dir.is_dir():
-        skip_suffixes = (".safetensors", ".bin", ".index.json")
-        for item in src_dir.iterdir():
-            if not item.is_file():
-                continue
-            if item.name == "config.json" or item.name.endswith(skip_suffixes):
-                continue
-            dst = out_path / item.name
-            if not dst.exists():
-                shutil.copy2(item, dst)
-    return out_path
-
-
-def _percentile(sorted_vals: Sequence[float], pct: float) -> float:
-    if not sorted_vals:
-        return 0.0
-    idx = (len(sorted_vals) - 1) * (pct / 100.0)
-    lo = math.floor(idx)
-    hi = math.ceil(idx)
-    if lo == hi:
-        return sorted_vals[lo]
-    frac = idx - lo
-    return sorted_vals[lo] * (1.0 - frac) + sorted_vals[hi] * frac
-
-
-def _summarize_latencies(samples: Sequence[float]) -> LatencySummary:
-    if not samples:
-        return LatencySummary()
-    ordered = sorted(samples)
-    return LatencySummary(
-        count=len(ordered),
-        avg_ms=round(sum(ordered) / len(ordered), 2),
-        p50_ms=round(_percentile(ordered, 50.0), 2),
-        p95_ms=round(_percentile(ordered, 95.0), 2),
-        p99_ms=round(_percentile(ordered, 99.0), 2),
-        min_ms=round(ordered[0], 2),
-        max_ms=round(ordered[-1], 2),
-    )
-
-
-class _ServerMetrics:
-    """In-memory rolling latency, cache-hit, and recent-request tracker."""
-
-    def __init__(self, *, window_size: int = 500, recent_limit: int = 20) -> None:
-        self._window_size = window_size
-        self._started_at = time.monotonic()
-        self.total_requests = 0
-        self.success_requests = 0
-        self.error_requests = 0
-        self.in_flight = 0
-        self.kv_cache_hits = 0
-        self.kv_cache_misses = 0
-        self._infer_ms: deque[float] = deque(maxlen=window_size)
-        self._full_ms: deque[float] = deque(maxlen=window_size)
-        self._queue_wait_ms: deque[float] = deque(maxlen=window_size)
-        self._recent: deque[MolmoRequestRecord] = deque(maxlen=recent_limit)
-
-    @property
-    def uptime_seconds(self) -> float:
-        return round(time.monotonic() - self._started_at, 2)
-
-    def reset(self) -> None:
-        self.total_requests = 0
-        self.success_requests = 0
-        self.error_requests = 0
-        self.kv_cache_hits = 0
-        self.kv_cache_misses = 0
-        self._infer_ms.clear()
-        self._full_ms.clear()
-        self._queue_wait_ms.clear()
-        self._recent.clear()
-
-    def record_success(
-        self,
-        *,
-        request_id: str,
-        prompt: str,
-        resp: MolmoPredictResponse,
-        queue_wait_ms: float,
-    ) -> None:
-        infer_ms = round(resp.infer_time_seconds * 1000.0, 2)
-        prep_ms = round(resp.preprocess_time_seconds * 1000.0, 2)
-        post_ms = round(resp.postprocess_time_seconds * 1000.0, 2)
-        full_ms = round(resp.full_time_seconds * 1000.0, 2)
-        q_ms = round(queue_wait_ms, 2)
-
-        self.total_requests += 1
-        self.success_requests += 1
-        if resp.kv_cache_hit:
-            self.kv_cache_hits += 1
-        else:
-            self.kv_cache_misses += 1
-        self._infer_ms.append(infer_ms)
-        self._full_ms.append(full_ms)
-        self._queue_wait_ms.append(q_ms)
-        self._recent.appendleft(
-            MolmoRequestRecord(
-                request_id=request_id,
-                timestamp=datetime.now(UTC).isoformat(timespec="milliseconds"),
-                status=200,
-                prompt=prompt[:80],
-                image_size=resp.image_size,
-                num_points=len(resp.points),
-                kv_cache_hit=resp.kv_cache_hit,
-                queue_wait_ms=q_ms,
-                prep_ms=prep_ms,
-                infer_ms=infer_ms,
-                post_ms=post_ms,
-                full_ms=full_ms,
-            )
-        )
-
-    def record_error(
-        self,
-        *,
-        request_id: str,
-        status: int,
-        prompt: str,
-        error: str,
-        queue_wait_ms: float = 0.0,
-    ) -> None:
-        self.total_requests += 1
-        self.error_requests += 1
-        self._recent.appendleft(
-            MolmoRequestRecord(
-                request_id=request_id,
-                timestamp=datetime.now(UTC).isoformat(timespec="milliseconds"),
-                status=status,
-                prompt=prompt[:80],
-                queue_wait_ms=round(queue_wait_ms, 2),
-                error=error[:200],
-            )
-        )
-
-    def snapshot(self, backend: PointingBackend) -> MolmoStatsResponse:
-        gpu_name, alloc_gb, resv_gb, peak_gb = _read_gpu_vram_stats()
-        kv_total = self.kv_cache_hits + self.kv_cache_misses
-        hit_rate = round(self.kv_cache_hits / kv_total, 4) if kv_total > 0 else 0.0
-        return MolmoStatsResponse(
-            uptime_seconds=self.uptime_seconds,
-            model_loaded=backend.is_loaded,
-            model_path=backend.model_path,
-            device=backend.device,
-            total_requests=self.total_requests,
-            success_requests=self.success_requests,
-            error_requests=self.error_requests,
-            in_flight=self.in_flight,
-            kv_cache_hits=self.kv_cache_hits,
-            kv_cache_misses=self.kv_cache_misses,
-            kv_cache_hit_rate=hit_rate,
-            window_size=self._window_size,
-            infer_latency=_summarize_latencies(self._infer_ms),
-            full_latency=_summarize_latencies(self._full_ms),
-            queue_wait_latency=_summarize_latencies(self._queue_wait_ms),
-            gpu_name=gpu_name,
-            vram_allocated_gb=alloc_gb,
-            vram_reserved_gb=resv_gb,
-            vram_peak_gb=peak_gb,
-            recent_requests=list(self._recent),
-        )
-
-
 _UNIFIED_LOG_FORMAT = "%(asctime)s %(levelprefix)s %(message)s"
 _UNIFIED_LOG_DATEFMT = "%H:%M:%S"
+_DEFAULT_MAX_BODY_SIZE_BYTES: int = 32 * 1024 * 1024  # 32 MiB
+_TELEMETRY_EXCLUDED_PATHS: frozenset[str] = frozenset({"/health", "/stats", "/stats/reset"})
 
 
 def _build_uvicorn_log_config(level: str = "INFO") -> dict[str, Any]:
@@ -916,54 +142,21 @@ def _build_uvicorn_log_config(level: str = "INFO") -> dict[str, Any]:
     }
 
 
-_DEFAULT_MAX_BODY_SIZE_BYTES: int = 32 * 1024 * 1024  # 32 MiB
-_TELEMETRY_EXCLUDED_PATHS: frozenset[str] = frozenset({"/health", "/stats", "/stats/reset"})
-
-
 def _exclude_telemetry_scope(scope: Mapping[str, Any]) -> bool:
     """Exclude high-frequency health/stats probes from native FastAPI OpenTelemetry."""
     return str(scope.get("path", "")) in _TELEMETRY_EXCLUDED_PATHS
 
 
-def create_molmo_app(
+def _build_lifespan(
+    resolved_backend: PointingBackend,
+    metrics: _ServerMetrics,
     *,
-    model_path: str | Path = "allenai/MolmoPoint-GUI-8B",
-    load_in_4bit: bool = True,
-    cpu_offload: bool = True,
-    max_crops: int = 6,
-    early_stop: bool = True,
-    dual_path_int4: bool = False,
-    kv_prefix_cache: bool = False,
-    quant_backend: QuantBackend | None = None,
-    compile_model: bool = False,
-    warmup: bool = True,
-    max_body_size: int | None = _DEFAULT_MAX_BODY_SIZE_BYTES,
-    backend: PointingBackend | None = None,
+    quant_label: str,
+    dual_path_int4: bool,
+    kv_prefix_cache: bool,
+    compile_model: bool,
+    max_crops: int,
 ) -> Any:
-    """Build the FastAPI app serving `/health`, `/predict`, `/stats`, and `/stats/reset`."""
-    try:
-        from fastapi import FastAPI, HTTPException, Query, Request
-    except ImportError as exc:
-        raise GroundingError(
-            "FastAPI is required to run `iris serve-molmo`. "
-            "Install with: uv sync --extra molmo-local"
-        ) from exc
-
-    resolved_backend: PointingBackend = backend or TransformersMolmoBackend(
-        model_path=model_path,
-        load_in_4bit=load_in_4bit,
-        cpu_offload=cpu_offload,
-        max_crops=max_crops,
-        early_stop=early_stop,
-        dual_path_int4=dual_path_int4,
-        kv_prefix_cache=kv_prefix_cache,
-        quant_backend=quant_backend,
-        compile_model=compile_model,
-        warmup=warmup,
-    )
-    gpu_lock = asyncio.Lock()
-    metrics = _ServerMetrics()
-
     @contextlib.asynccontextmanager
     async def lifespan(_app: Any) -> AsyncIterator[None]:
         if not resolved_backend.is_loaded:
@@ -972,7 +165,7 @@ def create_molmo_app(
                 "Loading MolmoPoint model=%s (quant=%s dual_path=%s kv_cache=%s "
                 "compile=%s crops=%d)",
                 resolved_backend.model_path,
-                quant_backend or ("bnb4" if load_in_4bit else "none"),
+                quant_label,
                 dual_path_int4,
                 kv_prefix_cache,
                 compile_model,
@@ -1001,21 +194,10 @@ def create_molmo_app(
             )
             await asyncio.to_thread(resolved_backend.unload)
 
-    fastapi_kwargs: dict[str, Any] = {
-        "title": "Iris MolmoPoint-GUI-8B Server",
-        "description": (
-            "Local-first visual grounding server with latency telemetry and KV-prefix caching."
-        ),
-        "lifespan": lifespan,
-    }
-    fastapi_params = inspect.signature(FastAPI.__init__).parameters
-    if "max_body_size" in fastapi_params and max_body_size is not None:
-        fastapi_kwargs["max_body_size"] = max_body_size
-    if "telemetry" in fastapi_params:
-        fastapi_kwargs["telemetry"] = {"exclude": _exclude_telemetry_scope}
+    return lifespan
 
-    fastapi_app = FastAPI(**fastapi_kwargs)
 
+def _register_molmo_middleware(fastapi_app: FastAPI) -> None:
     @fastapi_app.middleware("http")
     async def _timing_and_request_id_middleware(request: Any, call_next: Any) -> Any:
         req_id = request.headers.get("X-Request-Id") or uuid.uuid4().hex[:8]
@@ -1034,6 +216,15 @@ def create_molmo_app(
         for k, v in extra_headers.items():
             response.headers[k] = v
         return response
+
+
+def _register_molmo_routes(
+    fastapi_app: FastAPI,
+    resolved_backend: PointingBackend,
+    metrics: _ServerMetrics,
+    gpu_lock: asyncio.Lock,
+) -> None:
+    from fastapi import HTTPException, Query, Request
 
     @fastapi_app.get("/health", response_model=MolmoHealthResponse)
     async def health() -> MolmoHealthResponse:
@@ -1128,27 +319,26 @@ def create_molmo_app(
         )
         return result
 
-    @fastapi_app.post("/predict", response_model=MolmoPredictResponse)
-    async def predict(req: MolmoPredictRequest) -> MolmoPredictResponse:
-        req_id = _REQUEST_ID_CTX.get() or uuid.uuid4().hex[:8]
+    def _ensure_loaded_or_503(req_id: str, prompt: str) -> None:
         if not resolved_backend.is_loaded:
             metrics.record_error(
                 request_id=req_id,
                 status=503,
-                prompt=req.prompt,
+                prompt=prompt,
                 error="MolmoPoint model is not loaded yet.",
             )
-            logger.warning("[req=%s] 503 model not loaded | prompt=%r", req_id, req.prompt[:60])
+            logger.warning("[req=%s] 503 model not loaded | prompt=%r", req_id, prompt[:60])
             raise HTTPException(status_code=503, detail="MolmoPoint model is not loaded yet.")
 
+    @fastapi_app.post("/predict", response_model=MolmoPredictResponse)
+    async def predict(req: MolmoPredictRequest) -> MolmoPredictResponse:
+        req_id = _REQUEST_ID_CTX.get() or uuid.uuid4().hex[:8]
+        _ensure_loaded_or_503(req_id, req.prompt)
         try:
             image = await asyncio.to_thread(_decode_base64_image, req.image_base64)
         except ValueError as exc:
             metrics.record_error(
-                request_id=req_id,
-                status=400,
-                prompt=req.prompt,
-                error=str(exc),
+                request_id=req_id, status=400, prompt=req.prompt, error=str(exc)
             )
             logger.warning("[req=%s] 400 invalid image | err=%s", req_id, exc)
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -1169,26 +359,12 @@ def create_molmo_app(
     ) -> MolmoPredictResponse:
         """Accept raw image bytes (`image/jpeg`/`image/png`) without base64/JSON overhead."""
         req_id = _REQUEST_ID_CTX.get() or uuid.uuid4().hex[:8]
-        if not resolved_backend.is_loaded:
-            metrics.record_error(
-                request_id=req_id,
-                status=503,
-                prompt=prompt,
-                error="MolmoPoint model is not loaded yet.",
-            )
-            logger.warning("[req=%s] 503 model not loaded | prompt=%r", req_id, prompt[:60])
-            raise HTTPException(status_code=503, detail="MolmoPoint model is not loaded yet.")
-
+        _ensure_loaded_or_503(req_id, prompt)
         raw_bytes = await request.body()
         try:
             image = await asyncio.to_thread(_decode_image_bytes, raw_bytes)
         except ValueError as exc:
-            metrics.record_error(
-                request_id=req_id,
-                status=400,
-                prompt=prompt,
-                error=str(exc),
-            )
+            metrics.record_error(request_id=req_id, status=400, prompt=prompt, error=str(exc))
             logger.warning("[req=%s] 400 invalid binary image | err=%s", req_id, exc)
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -1201,10 +377,75 @@ def create_molmo_app(
         )
 
     # Resolve `Request` annotation at runtime (needed with `from __future__ import annotations`
-    # when FastAPI is lazily imported inside `create_molmo_app`).
+    # when FastAPI is lazily imported inside route registration).
     predict_binary.__annotations__["request"] = Request
     fastapi_app.post("/predict/binary", response_model=MolmoPredictResponse)(predict_binary)
 
+
+def create_molmo_app(
+    *,
+    model_path: str | Path = "allenai/MolmoPoint-GUI-8B",
+    load_in_4bit: bool = True,
+    cpu_offload: bool = True,
+    max_crops: int = 6,
+    early_stop: bool = True,
+    dual_path_int4: bool = False,
+    kv_prefix_cache: bool = False,
+    quant_backend: QuantBackend | None = None,
+    compile_model: bool = False,
+    warmup: bool = True,
+    max_body_size: int | None = _DEFAULT_MAX_BODY_SIZE_BYTES,
+    backend: PointingBackend | None = None,
+) -> Any:
+    """Build the FastAPI app serving `/health`, `/predict`, `/stats`, and `/stats/reset`."""
+    try:
+        from fastapi import FastAPI
+    except ImportError as exc:
+        raise GroundingError(
+            "FastAPI is required to run `iris serve-molmo`. "
+            "Install with: uv sync --extra molmo-local"
+        ) from exc
+
+    resolved_backend: PointingBackend = backend or TransformersMolmoBackend(
+        model_path=model_path,
+        load_in_4bit=load_in_4bit,
+        cpu_offload=cpu_offload,
+        max_crops=max_crops,
+        early_stop=early_stop,
+        dual_path_int4=dual_path_int4,
+        kv_prefix_cache=kv_prefix_cache,
+        quant_backend=quant_backend,
+        compile_model=compile_model,
+        warmup=warmup,
+    )
+    gpu_lock = asyncio.Lock()
+    metrics = _ServerMetrics()
+    lifespan = _build_lifespan(
+        resolved_backend,
+        metrics,
+        quant_label=quant_backend or ("bnb4" if load_in_4bit else "none"),
+        dual_path_int4=dual_path_int4,
+        kv_prefix_cache=kv_prefix_cache,
+        compile_model=compile_model,
+        max_crops=max_crops,
+    )
+
+    fastapi_kwargs: dict[str, Any] = {
+        "title": "Iris MolmoPoint-GUI-8B Server",
+        "description": (
+            "Local-first visual grounding server with latency telemetry and KV-prefix caching."
+        ),
+        "lifespan": lifespan,
+    }
+    fastapi_params = inspect.signature(FastAPI.__init__).parameters
+    if "max_body_size" in fastapi_params and max_body_size is not None:
+        fastapi_kwargs["max_body_size"] = max_body_size
+    if "telemetry" in fastapi_params:
+        fastapi_kwargs["telemetry"] = {"exclude": _exclude_telemetry_scope}
+
+    fastapi_app = FastAPI(**fastapi_kwargs)
+    _register_molmo_middleware(fastapi_app)
+    _register_molmo_routes(fastapi_app, resolved_backend, metrics, gpu_lock)
     return fastapi_app
 
 

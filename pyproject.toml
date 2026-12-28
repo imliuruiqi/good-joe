@@ -116,8 +116,7 @@ module = [
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
-module = ["iris.serving.molmo"]
-disallow_subclassing_any = false
+module = ["iris.serving.molmo_backend"]
 disallow_untyped_calls = false
 
 [tool.pydantic-mypy]
@@ -140,6 +139,9 @@ select = [
     "N",
     "UP",
     "B",
+    "C901",
+    "PLR0912",
+    "PLR0915",
     "SIM",
     "ASYNC",
     "RUF",
@@ -149,6 +151,16 @@ ignore = [
     "RUF002",
     "RUF003",
 ]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 15
+
+[tool.ruff.lint.pylint]
+max-branches = 15
+max-statements = 65
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["PLR0915"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

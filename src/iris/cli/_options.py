@@ -1,0 +1,192 @@
+"""Shared CLI Typer option definitions, config loading, and session assembly helpers."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Annotated, Any
+
+import typer
+from dotenv import load_dotenv
+
+from iris.core.config import DriverKind, GrounderKind, IrisConfig, OpenAIGrounderPreset
+from iris.core.errors import VisionError
+from iris.grounders import create_grounder
+
+MolmoUrlOpt = Annotated[
+    str | None,
+    typer.Option("--molmo-url", help="MolmoPoint HTTP URL (default: IRIS_MOLMO_URL)."),
+]
+GrounderKindOpt = Annotated[
+    GrounderKind | None,
+    typer.Option("--grounder-kind", help="Grounder backend: molmo | openai (IRIS_GROUNDER_KIND)."),
+]
+GrounderUrlOpt = Annotated[
+    str | None,
+    typer.Option("--grounder-url", help="Override Grounder base URL (Molmo or OpenAI-compatible)."),
+]
+GrounderModelOpt = Annotated[
+    str | None,
+    typer.Option("--grounder-model", help="OpenAI-compatible grounder model name."),
+]
+GrounderPresetOpt = Annotated[
+    OpenAIGrounderPreset | None,
+    typer.Option(
+        "--grounder-preset",
+        help="OpenAI grounder preset: holo15 | holo2 | ui_venus | qwen_vl.",
+    ),
+]
+DriverOpt = Annotated[
+    DriverKind | None,
+    typer.Option("--driver", help="Target driver: auto | windows | android (IRIS_DRIVER_KIND)."),
+]
+AdbSerialOpt = Annotated[
+    str | None,
+    typer.Option("--adb-serial", help="Android device serial for --driver android."),
+]
+AdbPortOpt = Annotated[
+    int | None,
+    typer.Option("--adb-port", help="Custom ADB server port (e.g. 5038 if 5037 is occupied)."),
+]
+DryRunOpt = Annotated[
+    bool,
+    typer.Option("--dry-run", help="Simulate actions (Plan + Ground + Trace) without injecting."),
+]
+VisionOpt = Annotated[
+    str | None,
+    typer.Option("--vision", help="pydantic-ai model string (default: IRIS_VISION_MODEL)."),
+]
+CacheDirOpt = Annotated[
+    Path | None,
+    typer.Option("--cache-dir", help="Visual template cache dir (default: IRIS_CACHE_DIR)."),
+]
+TraceDirOpt = Annotated[
+    Path | None,
+    typer.Option("--trace-dir", help="Visual trace output dir (default: IRIS_TRACE_DIR)."),
+]
+JsonOpt = Annotated[
+    bool,
+    typer.Option("--json", help="Emit strict machine-readable JSON (auto-enabled on pipes)."),
+]
+
+
+def load_config() -> IrisConfig:
+    """Load `.env` into process environment and build `IrisConfig`."""
+    load_dotenv(Path.cwd() / ".env")
+    return IrisConfig()
+
+
+def resolve_session_kwargs(
+    *,
+    molmo_url: str | None = None,
+    grounder_kind: GrounderKind | None = None,
+    grounder_url: str | None = None,
+    grounder_model: str | None = None,
+    grounder_preset: OpenAIGrounderPreset | None = None,
+    driver_kind: DriverKind | None = None,
+    adb_serial: str | None = None,
+    adb_port: int | None = None,
+    dry_run: bool = False,
+    vision: str | None = None,
+    cache_dir: Path | None = None,
+    trace_dir: Path | None = None,
+    use_grounder: bool = False,
+    require_vision: bool = False,
+) -> dict[str, Any]:
+    """Assemble keyword arguments for `Iris(...)` / `Agent(...)` from CLI flags + `.env`."""
+    cfg = load_config().with_overrides(
+        driver_kind=driver_kind,
+        adb_serial=adb_serial,
+        adb_server_port=adb_port,
+        grounder_kind=grounder_kind,
+        dry_run=True if dry_run else None,
+    )
+
+    resolved_vision = vision if vision is not None else cfg.vision_model
+    if require_vision and not resolved_vision:
+        raise VisionError("Vision model required: pass --vision or set IRIS_VISION_MODEL.")
+
+    resolved_url = grounder_url or molmo_url
+    resolved_grounder = (
+        create_grounder(
+            cfg,
+            kind=grounder_kind,
+            base_url=resolved_url,
+            model=grounder_model,
+            preset=grounder_preset,
+        )
+        if use_grounder
+        else None
+    )
+    return {
+        "grounder": resolved_grounder,
+        "vision": resolved_vision if require_vision else None,
+        "cache": (cache_dir if cache_dir is not None else cfg.cache_dir) if use_grounder else None,
+        "tracer": trace_dir if trace_dir is not None else cfg.trace_dir,
+        "config": cfg,
+    }
+
+
+def _split_top_level_commas(text: str) -> list[str]:
+    """Split on top-level commas, ignoring commas inside bracketed types like `dict[str, int]`."""
+    parts: list[str] = []
+    depth = 0
+    start = 0
+    for idx, ch in enumerate(text):
+        if ch == "[":
+            depth += 1
+        elif ch == "]":
+            depth = max(0, depth - 1)
+        elif ch == "," and depth == 0:
+            parts.append(text[start:idx])
+            start = idx + 1
+    parts.append(text[start:])
+    return parts
+
+
+def parse_extract_fields(raw: str) -> dict[str, str]:
+    """Parse ``--extract-fields`` from JSON or shell-friendly ``key:type,...`` syntax.
+
+    Windows PowerShell strips unescaped double quotes from single-quoted args passed
+    to native executables (turning ``'{"answer":"int"}'`` into ``{answer:int}``), so
+    accepting both JSON and bare/braced ``key:type`` pairs keeps the CLI ergonomic
+    across PowerShell, cmd, bash, and zsh.
+    """
+    text = raw.strip()
+    if not text:
+        raise ValueError("expected 'key:type,...' (e.g. answer:int) or a JSON object")
+
+    try:
+        loaded = json.loads(text)
+    except json.JSONDecodeError:
+        loaded = None
+    else:
+        if not isinstance(loaded, dict) or not loaded:
+            raise ValueError('JSON value must be a non-empty object like {"answer":"int"}')
+        return {str(k).strip(): str(v).strip() for k, v in loaded.items()}
+
+    if text.startswith("{") and text.endswith("}"):
+        text = text[1:-1].strip()
+    if not text:
+        raise ValueError("expected 'key:type,...' (e.g. answer:int)")
+
+    fields: dict[str, str] = {}
+    for item in _split_top_level_commas(text):
+        piece = item.strip()
+        if not piece:
+            continue
+        sep = ":" if ":" in piece else "=" if "=" in piece else None
+        if sep is None:
+            raise ValueError(
+                f"invalid field spec {piece!r}; use 'name:type' (e.g. answer:int,tags:list[str])"
+            )
+        raw_key, raw_type = piece.split(sep, 1)
+        key = raw_key.strip().strip("\"'")
+        type_spec = raw_type.strip().strip("\"'")
+        if not key or not type_spec:
+            raise ValueError(f"invalid field spec {piece!r}; both name and type are required")
+        fields[key] = type_spec
+
+    if not fields:
+        raise ValueError("expected 'key:type,...' (e.g. answer:int)")
+    return fields

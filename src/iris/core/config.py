@@ -110,3 +110,29 @@ class IrisConfig(BaseSettings):
     max_recent_screenshots: int = Field(default=0, ge=0, le=20)
     default_wait_timeout_s: float = Field(default=10.0, gt=0.0)
     default_poll_interval_s: float = Field(default=0.5, gt=0.0)
+
+    def with_overrides(
+        self,
+        *,
+        driver_kind: DriverKind | None = None,
+        adb_serial: str | None = None,
+        adb_server_port: int | None = None,
+        grounder_kind: GrounderKind | None = None,
+        dry_run: bool | None = None,
+        vision_thinking_budget: int | None = None,
+    ) -> IrisConfig:
+        """Return a copy of this config with any non-None runtime overrides applied."""
+        updates: dict[str, object] = {}
+        if driver_kind is not None:
+            updates["driver_kind"] = driver_kind
+        if adb_serial is not None:
+            updates["adb_serial"] = adb_serial
+        if adb_server_port is not None:
+            updates["adb_server_port"] = adb_server_port
+        if grounder_kind is not None:
+            updates["grounder_kind"] = grounder_kind
+        if dry_run is not None and dry_run != self.dry_run:
+            updates["dry_run"] = dry_run
+        if vision_thinking_budget is not None:
+            updates["vision_thinking_budget"] = vision_thinking_budget
+        return self.model_copy(update=updates) if updates else self

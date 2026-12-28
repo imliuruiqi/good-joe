@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import time
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
 from typing import Any, TypeVar
 
 from pydantic import BaseModel
@@ -52,6 +53,14 @@ from iris.core.types import (
     TokenUsage,
     TraceEvent,
 )
+from iris.engine._plan_exec import (
+    execute_planned_action,
+    format_batch_action,
+    plan_action_args,
+    resolve_optional_target,
+    resolve_plan_target,
+    resolve_secondary_target,
+)
 from iris.engine.diff import compare_screenshots
 from iris.engine.memory import SlidingWindowMemory
 from iris.engine.primitives import AsyncPrimitives, _read_vision_usage
@@ -65,6 +74,32 @@ _FATAL_AGENT_ERRORS = (
     ActionDeniedError,
     ElevatedWindowError,
 )
+
+
+@dataclass
+class _ActRunState:
+    """Mutable per-run state threaded across helper methods of `AsyncAgent.act()`."""
+
+    goal: str
+    planner_goal: str
+    driver_name: str
+    max_steps: int
+    max_consecutive_failures: int
+    is_dry_run: bool
+    expect: str | None
+    output_schema: type[BaseModel] | None
+    on_step: Callable[[StepRecord], None] | None
+    call_ctx: CallContext
+    base_prompt_ctx: dict[str, Any]
+    start_total: float
+    run_steps: list[StepRecord] = field(default_factory=list)
+    total_usage: TokenUsage = field(default_factory=TokenUsage)
+    consecutive_failures: int = 0
+    plan_turn: int = 0
+    last_cursor: PixelPoint | None = None
+
+    def elapsed_ms(self) -> float:
+        return (time.perf_counter() - self.start_total) * 1000.0
 
 
 class AsyncAgent:
@@ -373,7 +408,7 @@ class AsyncAgent:
         )
 
     # -----------------------------------------------------------------------
-    # Autonomous dual-model act() loop
+    # Autonomous dual-model act() loop & stage helpers
     # -----------------------------------------------------------------------
 
     async def _check_human_interrupt(self, last_cursor: PixelPoint | None) -> None:
@@ -407,132 +442,33 @@ class AsyncAgent:
         screenshot: Screenshot | None = None,
         dry_run: bool = False,
     ) -> ActionResult:
-        action = plan.action
-        planner_pt = plan.planner_point
-        hint_box = plan.target_box
-        if action == "click":
-            target = self._resolve_plan_target(plan)
-            return await self._primitives.click(
-                target,
-                hint=planner_pt,
-                hint_box=hint_box,
-                screenshot=screenshot,
-                dry_run=dry_run,
-                record_trace=False,
-            )
-        if action == "double_click":
-            target = self._resolve_plan_target(plan)
-            return await self._primitives.double_click(
-                target,
-                hint=planner_pt,
-                hint_box=hint_box,
-                screenshot=screenshot,
-                dry_run=dry_run,
-                record_trace=False,
-            )
-        if action == "right_click":
-            target = self._resolve_plan_target(plan)
-            return await self._primitives.right_click(
-                target,
-                hint=planner_pt,
-                hint_box=hint_box,
-                screenshot=screenshot,
-                dry_run=dry_run,
-                record_trace=False,
-            )
-        if action == "drag":
-            start_target = self._resolve_plan_target(plan)
-            end_target = self._resolve_secondary_target(plan)
-            return await self._primitives.drag(
-                start_target,
-                end_target,
-                screenshot=screenshot,
-                dry_run=dry_run,
-                record_trace=False,
-            )
-        if action == "scroll":
-            scroll_target = self._resolve_optional_target(plan)
-            return await self._primitives.scroll(
-                plan.scroll_delta_y,
-                target=scroll_target,
-                hint=planner_pt,
-                hint_box=hint_box,
-                screenshot=screenshot,
-                dry_run=dry_run,
-                record_trace=False,
-            )
-        if action == "type_text":
-            if plan.text is None:
-                raise VisionError("Planned `type_text` action is missing `text`.")
-            type_target = self._resolve_optional_target(plan)
-            return await self._primitives.type_text(
-                plan.text,
-                target=type_target,
-                hint=planner_pt,
-                hint_box=hint_box,
-                screenshot=screenshot,
-                clear=plan.clear,
-                press_enter=plan.press_enter,
-                dry_run=dry_run,
-                record_trace=False,
-            )
-        if action == "press":
-            if not plan.keys:
-                raise VisionError("Planned `press` action is missing `keys`.")
-            return await self._primitives.press(plan.keys, dry_run=dry_run, record_trace=False)
-        if action == "wait":
-            return await self._primitives.wait(plan.wait_seconds, record_trace=False)
-        raise VisionError(f"Unsupported executable planned action: {action!r}")
+        return await execute_planned_action(
+            self._primitives, plan, screenshot=screenshot, dry_run=dry_run
+        )
 
     def _resolve_plan_target(self, plan: PlannedAction) -> str | NormalizedPoint:
-        # Dual-model mode: route semantic description to Grounder when available.
-        # Single-model mode (`grounder=None`): use Planner's direct point estimate!
-        if self._primitives.grounder is not None and plan.target_description:
-            return plan.target_description
-        if plan.planner_point is not None:
-            return plan.planner_point
-        if plan.target_description:
-            return plan.target_description
-        raise VisionError(
-            f"Planned `{plan.action}` action provided neither `target_description` "
-            "nor `target_box`/`coarse_point`."
-        )
+        return resolve_plan_target(self._primitives, plan)
 
     def _resolve_secondary_target(self, plan: PlannedAction) -> str | NormalizedPoint:
-        if self._primitives.grounder is not None and plan.secondary_target_description:
-            return plan.secondary_target_description
-        if plan.secondary_target_box is not None:
-            return plan.secondary_target_box.center
-        if plan.secondary_target_description:
-            return plan.secondary_target_description
-        raise VisionError(
-            "Planned `drag` action must provide `secondary_target_description` "
-            "or `secondary_target_box`."
-        )
+        return resolve_secondary_target(self._primitives, plan)
 
     def _resolve_optional_target(self, plan: PlannedAction) -> str | NormalizedPoint | None:
-        if self._primitives.grounder is not None and plan.target_description:
-            return plan.target_description
-        if plan.planner_point is not None:
-            return plan.planner_point
-        return plan.target_description
+        return resolve_optional_target(self._primitives, plan)
 
     @staticmethod
     def _plan_action_args(plan: PlannedAction) -> dict[str, Any]:
-        args: dict[str, Any] = {}
-        if plan.action == "type_text" and plan.text is not None:
-            args["text"] = plan.text if len(plan.text) <= 200 else f"{plan.text[:197]}..."
-        elif plan.action == "press" and plan.keys:
-            args["keys"] = "+".join(plan.keys)
-        elif plan.action == "scroll":
-            args["delta_y"] = plan.scroll_delta_y
-        elif plan.action == "wait":
-            args["seconds"] = plan.wait_seconds
-        elif plan.action in ("click", "double_click", "right_click"):
-            args["button"] = "right" if plan.action == "right_click" else "left"
-            if plan.action == "double_click":
-                args["clicks"] = 2
-        return args
+        return plan_action_args(plan)
+
+    @staticmethod
+    def _format_batch_action(plan: PlannedAction) -> str:
+        return format_batch_action(plan)
+
+    def _step_prompt_context(self, base: dict[str, Any]) -> dict[str, Any]:
+        return {
+            **base,
+            "history_steps": len(self._memory.steps),
+            "recent_screenshots": len(self._memory.recent_screenshots),
+        }
 
     async def _verify_execution(
         self,
@@ -582,21 +518,6 @@ class AsyncAgent:
             diff.changed_ratio,
             None,
         )
-
-    @staticmethod
-    def _format_batch_action(plan: PlannedAction) -> str:
-        if plan.text:
-            preview = plan.text if len(plan.text) <= 24 else f"{plan.text[:23]}…"
-            return f'{plan.action}: "{preview}"'
-        if plan.keys:
-            return f"{plan.action}: {'+'.join(plan.keys)}"
-        if plan.target_description:
-            return f"{plan.action}: {plan.target_description}"
-        if plan.scroll_delta_y:
-            return f"{plan.action}: Δy {plan.scroll_delta_y}"
-        if plan.action == "wait":
-            return f"{plan.action}: {plan.wait_seconds:.1f}s"
-        return plan.action
 
     async def _record_step_failure(
         self,
@@ -660,6 +581,412 @@ class AsyncAgent:
         )
         return record
 
+    async def _handle_finish(
+        self,
+        state: _ActRunState,
+        *,
+        vision: VisionProvider,
+        plan: PlannedAction,
+        before: Screenshot,
+        plan_ms: float,
+        plan_usage: TokenUsage | None,
+        step_start: float,
+        step_prompt_ctx: dict[str, Any],
+    ) -> TaskResult:
+        summary = plan.final_answer or plan.reasoning
+        step_total_ms = (time.perf_counter() - step_start) * 1000.0
+        finish_step = self._memory.next_step_index
+        await self._primitives.tracer.record(
+            TraceEvent(
+                step=finish_step,
+                kind="finish",
+                invocation_id=state.call_ctx.invocation_id,
+                api=state.call_ctx.api,
+                goal=state.goal,
+                action_args={"max_steps": state.max_steps},
+                source=state.call_ctx.source,
+                target=state.goal,
+                succeeded=True,
+                latency_ms=step_total_ms,
+                timings=StepTimings(plan_ms=plan_ms, total_ms=step_total_ms),
+                usage=plan_usage,
+                reasoning=summary,
+                prompt_context=step_prompt_ctx,
+            ),
+            screenshot=before,
+        )
+        extracted_output: Any = None
+        if state.expect is not None and not state.is_dry_run:
+            await self.expect(state.expect, screenshot=before)
+        if state.output_schema is not None and not state.is_dry_run:
+            extract_start = time.perf_counter()
+            extracted_output = await vision.extract(before, state.goal, state.output_schema)
+            extract_ms = (time.perf_counter() - extract_start) * 1000.0
+            extract_usage = _read_vision_usage(vision)
+            if extract_usage is not None:
+                state.total_usage = state.total_usage + extract_usage
+            await self._primitives.tracer.record(
+                TraceEvent(
+                    step=finish_step + 1,
+                    kind="extract",
+                    invocation_id=state.call_ctx.invocation_id,
+                    api=state.call_ctx.api,
+                    goal=state.goal,
+                    action_args={"prompt": state.goal, "schema": state.output_schema.__name__},
+                    source=state.call_ctx.source,
+                    target=state.goal,
+                    succeeded=True,
+                    latency_ms=extract_ms,
+                    timings=StepTimings(total_ms=extract_ms),
+                    usage=extract_usage,
+                    reasoning=extracted_output.model_dump_json(),
+                    prompt_context=step_prompt_ctx,
+                    metadata={"schema": state.output_schema.__name__},
+                ),
+                screenshot=before,
+            )
+
+        task_result = TaskResult(
+            goal=state.goal,
+            succeeded=True,
+            summary=summary,
+            steps=state.run_steps,
+            output=extracted_output,
+            total_latency_ms=state.elapsed_ms(),
+            total_usage=state.total_usage,
+        )
+        if not state.is_dry_run and state.run_steps:
+            distilled = distill_experience_steps(state.run_steps)
+            if distilled:
+                await self._experience_store.store(
+                    ExperienceRecord(
+                        goal=state.goal,
+                        driver_name=state.driver_name,
+                        steps=distilled,
+                        summary=summary,
+                    )
+                )
+        flush_fn = getattr(self._primitives.tracer, "flush", None)
+        if callable(flush_fn):
+            await flush_fn()
+        return task_result
+
+    async def _handle_fail(
+        self,
+        state: _ActRunState,
+        *,
+        plan: PlannedAction,
+        before: Screenshot,
+        plan_ms: float,
+        plan_usage: TokenUsage | None,
+        step_start: float,
+        step_prompt_ctx: dict[str, Any],
+    ) -> TaskResult:
+        step_total_ms = (time.perf_counter() - step_start) * 1000.0
+        await self._primitives.tracer.record(
+            TraceEvent(
+                step=self._memory.next_step_index,
+                kind="fail",
+                invocation_id=state.call_ctx.invocation_id,
+                api=state.call_ctx.api,
+                goal=state.goal,
+                action_args={"max_steps": state.max_steps},
+                source=state.call_ctx.source,
+                target=state.goal,
+                succeeded=False,
+                latency_ms=step_total_ms,
+                timings=StepTimings(plan_ms=plan_ms, total_ms=step_total_ms),
+                usage=plan_usage,
+                reasoning=plan.reasoning,
+                error=plan.reasoning,
+                prompt_context=step_prompt_ctx,
+            ),
+            screenshot=before,
+        )
+        if state.expect is not None and not state.is_dry_run:
+            raise ExpectationFailedError(
+                f"Task {state.goal!r} failed before verifying expectation {state.expect!r}: "
+                f"{plan.reasoning}"
+            )
+        return TaskResult(
+            goal=state.goal,
+            succeeded=False,
+            summary=plan.reasoning,
+            steps=state.run_steps,
+            total_latency_ms=state.elapsed_ms(),
+            total_usage=state.total_usage,
+        )
+
+    async def _verify_batch_step(
+        self,
+        *,
+        is_dry_run: bool,
+        is_last_in_batch: bool,
+        vision: VisionProvider,
+        sub_plan: PlannedAction,
+        exec_result: ActionResult,
+        sub_before: Screenshot,
+    ) -> tuple[Screenshot, bool | None, str | None, bool, float, TokenUsage | None]:
+        if is_dry_run:
+            return (
+                sub_before,
+                True,
+                "Dry run (action simulated, not injected)",
+                False,
+                0.0,
+                None,
+            )
+        after = await self._primitives.screenshot()
+        if not is_last_in_batch:
+            diff = compare_screenshots(sub_before, after, focus_point=exec_result.point)
+            await self._primitives.invalidate_cached_if_stale(
+                target=exec_result.target,
+                source=exec_result.grounding_source,
+                screen_changed=diff.changed,
+            )
+            verified: bool | None = True if diff.changed else None
+            batch_reason: str | None = (
+                f"Screen changed ({diff.changed_ratio:.2%})"
+                if diff.changed
+                else "Batched intermediate step"
+            )
+            return after, verified, batch_reason, diff.changed, diff.changed_ratio, None
+
+        verified, reason, screen_changed, diff_ratio, verify_usage = await self._verify_execution(
+            vision=vision,
+            plan=sub_plan,
+            result=exec_result,
+            before=sub_before,
+            after=after,
+        )
+        return after, verified, reason, screen_changed, diff_ratio, verify_usage
+
+    async def _record_executed_step(
+        self,
+        state: _ActRunState,
+        *,
+        sub_plan: PlannedAction,
+        exec_result: ActionResult,
+        sub_before: Screenshot,
+        after: Screenshot,
+        sub_plan_ms: float,
+        verify_ms: float,
+        step_total_ms: float,
+        step_usage: TokenUsage | None,
+        verified: bool | None,
+        reason: str | None,
+        screen_changed: bool,
+        diff_ratio: float,
+        sub_prompt_ctx: dict[str, Any],
+        step_batch: BatchInfo | None,
+    ) -> None:
+        ground_ms = exec_result.ground_ms
+        timings = StepTimings(
+            plan_ms=sub_plan_ms,
+            ground_ms=ground_ms,
+            act_ms=max(0.0, exec_result.latency_ms - ground_ms),
+            verify_ms=verify_ms,
+            total_ms=step_total_ms,
+        )
+        enriched_result = exec_result.model_copy(
+            update={
+                "screen_changed": screen_changed,
+                "target": exec_result.target or sub_plan.target_description,
+                "planner_point": exec_result.planner_point or sub_plan.planner_point,
+            }
+        )
+        record = self._record_direct_step(
+            enriched_result,
+            screenshot=sub_before,
+            plan=sub_plan,
+            verified=verified,
+            verification_reason=reason,
+            usage=step_usage,
+            timings=timings,
+        )
+        state.run_steps.append(record)
+        if state.on_step is not None:
+            state.on_step(record)
+
+        raw_grounder_text = exec_result.details.get("grounder_raw_text")
+        if isinstance(raw_grounder_text, str):
+            sub_prompt_ctx["grounder_raw_text"] = raw_grounder_text
+
+        await self._primitives.tracer.record(
+            TraceEvent(
+                step=record.step_index,
+                kind=enriched_result.kind,
+                invocation_id=state.call_ctx.invocation_id,
+                api=state.call_ctx.api,
+                goal=state.goal,
+                action_args=self._plan_action_args(sub_plan),
+                source=state.call_ctx.source,
+                batch=step_batch,
+                target=enriched_result.target,
+                point=enriched_result.point,
+                planner_point=enriched_result.planner_point,
+                planner_grounder_delta_px=enriched_result.planner_grounder_delta_px,
+                box=sub_plan.target_box,
+                grounding_source=enriched_result.grounding_source,
+                succeeded=enriched_result.succeeded,
+                latency_ms=step_total_ms,
+                timings=timings,
+                usage=step_usage,
+                diff_ratio=diff_ratio,
+                reasoning=sub_plan.reasoning,
+                reflection=sub_plan.reflection,
+                expected_outcome=sub_plan.expected_outcome,
+                verified=verified,
+                verification_reason=reason,
+                prompt_context=sub_prompt_ctx,
+                metadata={"screen_changed": screen_changed, **enriched_result.details},
+            ),
+            screenshot=sub_before,
+            after_screenshot=after,
+        )
+
+    async def _execute_batch_turn(
+        self,
+        state: _ActRunState,
+        *,
+        vision: VisionProvider,
+        plan: PlannedAction,
+        before: Screenshot,
+        plan_ms: float,
+        plan_usage: TokenUsage | None,
+        step_start: float,
+        step_prompt_ctx: dict[str, Any],
+    ) -> TaskResult | None:
+        remaining_budget = max(1, state.max_steps - len(state.run_steps))
+        batch_plans: list[PlannedAction] = [plan]
+        for sub in plan.follow_up_actions[: min(4, remaining_budget - 1)]:
+            batch_plans.append(sub.to_planned_action(reasoning=plan.reasoning))
+
+        is_batch = len(batch_plans) > 1
+        batch_id = f"{state.call_ctx.invocation_id}:p{state.plan_turn}" if is_batch else None
+        batch_labels = [self._format_batch_action(p) for p in batch_plans] if is_batch else []
+
+        prev_after: Screenshot | None = None
+        for batch_idx, sub_plan in enumerate(batch_plans):
+            is_last_in_batch = batch_idx == len(batch_plans) - 1
+            step_batch = (
+                BatchInfo(
+                    id=batch_id,
+                    index=batch_idx,
+                    size=len(batch_plans),
+                    planned_actions=batch_labels,
+                )
+                if batch_id is not None
+                else None
+            )
+            if batch_idx == 0:
+                sub_step_start = step_start
+                sub_before = before
+                sub_plan_ms = plan_ms
+                sub_plan_usage = plan_usage
+                sub_prompt_ctx = step_prompt_ctx
+            else:
+                await self._check_human_interrupt(state.last_cursor)
+                sub_step_start = time.perf_counter()
+                sub_before = (
+                    prev_after if prev_after is not None else await self._primitives.screenshot()
+                )
+                sub_plan_ms = 0.0
+                sub_plan_usage = None
+                sub_prompt_ctx = self._step_prompt_context(state.base_prompt_ctx)
+
+            try:
+                # All actions in a batch are planned against static controls on the same initial
+                # `before` frame. Grounding against `before` lets Screenshot JPEG caching and Molmo
+                # KV-prefix caching hit across follow-up actions, while `sub_before` tracks the
+                # live frame for per-step diff verification.
+                exec_result = await self._execute_plan(
+                    sub_plan, screenshot=before, dry_run=state.is_dry_run
+                )
+            except _FATAL_AGENT_ERRORS:
+                raise
+            except (GroundingError, VisionError, IrisError) as exc:
+                state.consecutive_failures += 1
+                state.run_steps.append(
+                    await self._record_step_failure(
+                        plan=sub_plan,
+                        before=sub_before,
+                        error=exc,
+                        plan_ms=sub_plan_ms,
+                        step_usage=sub_plan_usage,
+                        total_ms=(time.perf_counter() - sub_step_start) * 1000.0,
+                        call_ctx=state.call_ctx,
+                        prompt_context=sub_prompt_ctx,
+                        batch=step_batch,
+                    )
+                )
+                if state.consecutive_failures >= state.max_consecutive_failures:
+                    return TaskResult(
+                        goal=state.goal,
+                        succeeded=False,
+                        summary=(
+                            f"Aborted after {state.consecutive_failures} consecutive step "
+                            f"failures. Last error: {exc}"
+                        ),
+                        steps=state.run_steps,
+                        total_latency_ms=state.elapsed_ms(),
+                        total_usage=state.total_usage,
+                    )
+                break
+
+            state.consecutive_failures = 0
+            if not state.is_dry_run and getattr(
+                self._primitives.driver, "supports_cursor_takeover", True
+            ):
+                state.last_cursor = await self._primitives.driver.cursor_position()
+
+            verify_start = time.perf_counter()
+            (
+                after,
+                verified,
+                reason,
+                screen_changed,
+                diff_ratio,
+                verify_usage,
+            ) = await self._verify_batch_step(
+                is_dry_run=state.is_dry_run,
+                is_last_in_batch=is_last_in_batch,
+                vision=vision,
+                sub_plan=sub_plan,
+                exec_result=exec_result,
+                sub_before=sub_before,
+            )
+            verify_ms = (time.perf_counter() - verify_start) * 1000.0
+            prev_after = after
+
+            step_usage = sub_plan_usage
+            if verify_usage is not None:
+                state.total_usage = state.total_usage + verify_usage
+                step_usage = (
+                    (step_usage + verify_usage) if step_usage is not None else verify_usage
+                )
+
+            step_total_ms = (time.perf_counter() - sub_step_start) * 1000.0
+            await self._record_executed_step(
+                state,
+                sub_plan=sub_plan,
+                exec_result=exec_result,
+                sub_before=sub_before,
+                after=after,
+                sub_plan_ms=sub_plan_ms,
+                verify_ms=verify_ms,
+                step_total_ms=step_total_ms,
+                step_usage=step_usage,
+                verified=verified,
+                reason=reason,
+                screen_changed=screen_changed,
+                diff_ratio=diff_ratio,
+                sub_prompt_ctx=sub_prompt_ctx,
+                step_batch=step_batch,
+            )
+
+        return None
+
     async def act(
         self,
         goal: str,
@@ -708,28 +1035,30 @@ class AsyncAgent:
         with call_scope(
             "agent.act",
             goal=goal,
-            call_args={
-                "max_steps": max_steps,
-                **({"dry_run": True} if is_dry_run else {}),
-            },
+            call_args={"max_steps": max_steps, **({"dry_run": True} if is_dry_run else {})},
         ) as call_ctx:
-            start_total = time.perf_counter()
-            run_steps: list[StepRecord] = []
-            total_usage = TokenUsage()
-            consecutive_failures = 0
-            plan_turn = 0
-            last_cursor: PixelPoint | None = None
+            state = _ActRunState(
+                goal=goal,
+                planner_goal=planner_goal,
+                driver_name=driver_name,
+                max_steps=max_steps,
+                max_consecutive_failures=max_consecutive_failures,
+                is_dry_run=is_dry_run,
+                expect=expect,
+                output_schema=output_schema,
+                on_step=on_step,
+                call_ctx=call_ctx,
+                base_prompt_ctx=base_prompt_ctx,
+                start_total=time.perf_counter(),
+            )
 
-            while len(run_steps) < max_steps:
-                await self._check_human_interrupt(last_cursor)
-                plan_turn += 1
+            while len(state.run_steps) < max_steps:
+                await self._check_human_interrupt(state.last_cursor)
+                state.plan_turn += 1
                 step_start = time.perf_counter()
                 before = await self._primitives.screenshot()
-                step_prompt_ctx: dict[str, Any] = {
-                    **base_prompt_ctx,
-                    "history_steps": len(self._memory.steps),
-                    "recent_screenshots": len(self._memory.recent_screenshots),
-                }
+                step_prompt_ctx = self._step_prompt_context(base_prompt_ctx)
+
                 plan_start = time.perf_counter()
                 plan = await vision.plan_step(
                     planner_goal,
@@ -740,345 +1069,44 @@ class AsyncAgent:
                 plan_ms = (time.perf_counter() - plan_start) * 1000.0
                 plan_usage = plan.usage or _read_vision_usage(vision)
                 if plan_usage is not None:
-                    total_usage = total_usage + plan_usage
+                    state.total_usage = state.total_usage + plan_usage
 
                 if plan.action == "finish":
-                    summary = plan.final_answer or plan.reasoning
-                    step_total_ms = (time.perf_counter() - step_start) * 1000.0
-                    finish_step = self._memory.next_step_index
-                    await self._primitives.tracer.record(
-                        TraceEvent(
-                            step=finish_step,
-                            kind="finish",
-                            invocation_id=call_ctx.invocation_id,
-                            api=call_ctx.api,
-                            goal=goal,
-                            action_args={"max_steps": max_steps},
-                            source=call_ctx.source,
-                            target=goal,
-                            succeeded=True,
-                            latency_ms=step_total_ms,
-                            timings=StepTimings(plan_ms=plan_ms, total_ms=step_total_ms),
-                            usage=plan_usage,
-                            reasoning=summary,
-                            prompt_context=step_prompt_ctx,
-                        ),
-                        screenshot=before,
+                    return await self._handle_finish(
+                        state,
+                        vision=vision,
+                        plan=plan,
+                        before=before,
+                        plan_ms=plan_ms,
+                        plan_usage=plan_usage,
+                        step_start=step_start,
+                        step_prompt_ctx=step_prompt_ctx,
                     )
-                    extracted_output: Any = None
-                    if expect is not None and not is_dry_run:
-                        await self.expect(expect, screenshot=before)
-                    if output_schema is not None and not is_dry_run:
-                        extract_start = time.perf_counter()
-                        extracted_output = await vision.extract(before, goal, output_schema)
-                        extract_ms = (time.perf_counter() - extract_start) * 1000.0
-                        extract_usage = _read_vision_usage(vision)
-                        if extract_usage is not None:
-                            total_usage = total_usage + extract_usage
-                        await self._primitives.tracer.record(
-                            TraceEvent(
-                                step=finish_step + 1,
-                                kind="extract",
-                                invocation_id=call_ctx.invocation_id,
-                                api=call_ctx.api,
-                                goal=goal,
-                                action_args={
-                                    "prompt": goal,
-                                    "schema": output_schema.__name__,
-                                },
-                                source=call_ctx.source,
-                                target=goal,
-                                succeeded=True,
-                                latency_ms=extract_ms,
-                                timings=StepTimings(total_ms=extract_ms),
-                                usage=extract_usage,
-                                reasoning=extracted_output.model_dump_json(),
-                                prompt_context=step_prompt_ctx,
-                                metadata={"schema": output_schema.__name__},
-                            ),
-                            screenshot=before,
-                        )
-                    task_result = TaskResult(
-                        goal=goal,
-                        succeeded=True,
-                        summary=summary,
-                        steps=run_steps,
-                        output=extracted_output,
-                        total_latency_ms=(time.perf_counter() - start_total) * 1000.0,
-                        total_usage=total_usage,
-                    )
-                    if not is_dry_run and run_steps:
-                        distilled = distill_experience_steps(run_steps)
-                        if distilled:
-                            await self._experience_store.store(
-                                ExperienceRecord(
-                                    goal=goal,
-                                    driver_name=driver_name,
-                                    steps=distilled,
-                                    summary=summary,
-                                )
-                            )
-                    flush_fn = getattr(self._primitives.tracer, "flush", None)
-                    if callable(flush_fn):
-                        await flush_fn()
-                    return task_result
-
                 if plan.action == "fail":
-                    step_total_ms = (time.perf_counter() - step_start) * 1000.0
-                    await self._primitives.tracer.record(
-                        TraceEvent(
-                            step=self._memory.next_step_index,
-                            kind="fail",
-                            invocation_id=call_ctx.invocation_id,
-                            api=call_ctx.api,
-                            goal=goal,
-                            action_args={"max_steps": max_steps},
-                            source=call_ctx.source,
-                            target=goal,
-                            succeeded=False,
-                            latency_ms=step_total_ms,
-                            timings=StepTimings(plan_ms=plan_ms, total_ms=step_total_ms),
-                            usage=plan_usage,
-                            reasoning=plan.reasoning,
-                            error=plan.reasoning,
-                            prompt_context=step_prompt_ctx,
-                        ),
-                        screenshot=before,
-                    )
-                    if expect is not None and not is_dry_run:
-                        raise ExpectationFailedError(
-                            f"Task {goal!r} failed before verifying expectation {expect!r}: "
-                            f"{plan.reasoning}"
-                        )
-                    return TaskResult(
-                        goal=goal,
-                        succeeded=False,
-                        summary=plan.reasoning,
-                        steps=run_steps,
-                        total_latency_ms=(time.perf_counter() - start_total) * 1000.0,
-                        total_usage=total_usage,
+                    return await self._handle_fail(
+                        state,
+                        plan=plan,
+                        before=before,
+                        plan_ms=plan_ms,
+                        plan_usage=plan_usage,
+                        step_start=step_start,
+                        step_prompt_ctx=step_prompt_ctx,
                     )
 
-                remaining_budget = max(1, max_steps - len(run_steps))
-                batch_plans: list[PlannedAction] = [plan]
-                for sub in plan.follow_up_actions[: min(4, remaining_budget - 1)]:
-                    batch_plans.append(sub.to_planned_action(reasoning=plan.reasoning))
-
-                is_batch = len(batch_plans) > 1
-                batch_id = f"{call_ctx.invocation_id}:p{plan_turn}" if is_batch else None
-                batch_labels = (
-                    [self._format_batch_action(p) for p in batch_plans] if is_batch else []
+                aborted = await self._execute_batch_turn(
+                    state,
+                    vision=vision,
+                    plan=plan,
+                    before=before,
+                    plan_ms=plan_ms,
+                    plan_usage=plan_usage,
+                    step_start=step_start,
+                    step_prompt_ctx=step_prompt_ctx,
                 )
+                if aborted is not None:
+                    return aborted
 
-                prev_after: Screenshot | None = None
-                for batch_idx, sub_plan in enumerate(batch_plans):
-                    is_last_in_batch = batch_idx == len(batch_plans) - 1
-                    step_batch = (
-                        BatchInfo(
-                            id=batch_id,
-                            index=batch_idx,
-                            size=len(batch_plans),
-                            planned_actions=batch_labels,
-                        )
-                        if batch_id is not None
-                        else None
-                    )
-                    if batch_idx == 0:
-                        sub_step_start = step_start
-                        sub_before = before
-                        sub_plan_ms = plan_ms
-                        sub_plan_usage = plan_usage
-                        sub_prompt_ctx = step_prompt_ctx
-                    else:
-                        await self._check_human_interrupt(last_cursor)
-                        sub_step_start = time.perf_counter()
-                        sub_before = (
-                            prev_after
-                            if prev_after is not None
-                            else await self._primitives.screenshot()
-                        )
-                        sub_plan_ms = 0.0
-                        sub_plan_usage = None
-                        sub_prompt_ctx = {
-                            **base_prompt_ctx,
-                            "history_steps": len(self._memory.steps),
-                            "recent_screenshots": len(self._memory.recent_screenshots),
-                        }
-
-                    try:
-                        # All actions in a batch are planned against static controls on the same
-                        # initial `before` frame. Grounding against `before` lets Screenshot JPEG
-                        # caching and Molmo KV-prefix caching hit across follow-up actions, while
-                        # `sub_before` still tracks the live frame for per-step diff verification.
-                        exec_result = await self._execute_plan(
-                            sub_plan, screenshot=before, dry_run=is_dry_run
-                        )
-                    except _FATAL_AGENT_ERRORS:
-                        raise
-                    except (GroundingError, VisionError, IrisError) as exc:
-                        consecutive_failures += 1
-                        run_steps.append(
-                            await self._record_step_failure(
-                                plan=sub_plan,
-                                before=sub_before,
-                                error=exc,
-                                plan_ms=sub_plan_ms,
-                                step_usage=sub_plan_usage,
-                                total_ms=(time.perf_counter() - sub_step_start) * 1000.0,
-                                call_ctx=call_ctx,
-                                prompt_context=sub_prompt_ctx,
-                                batch=step_batch,
-                            )
-                        )
-                        if consecutive_failures >= max_consecutive_failures:
-                            return TaskResult(
-                                goal=goal,
-                                succeeded=False,
-                                summary=(
-                                    f"Aborted after {consecutive_failures} consecutive step "
-                                    f"failures. Last error: {exc}"
-                                ),
-                                steps=run_steps,
-                                total_latency_ms=(time.perf_counter() - start_total) * 1000.0,
-                                total_usage=total_usage,
-                            )
-                        break
-
-                    consecutive_failures = 0
-                    if not is_dry_run and getattr(
-                        self._primitives.driver, "supports_cursor_takeover", True
-                    ):
-                        last_cursor = await self._primitives.driver.cursor_position()
-
-                    verify_start = time.perf_counter()
-                    verified: bool | None
-                    reason: str | None
-                    verify_usage: TokenUsage | None
-                    if is_dry_run:
-                        after = sub_before
-                        verified = True
-                        reason = "Dry run (action simulated, not injected)"
-                        screen_changed = False
-                        diff_ratio = 0.0
-                        verify_usage = None
-                    elif not is_last_in_batch:
-                        after = await self._primitives.screenshot()
-                        diff = compare_screenshots(
-                            sub_before, after, focus_point=exec_result.point
-                        )
-                        await self._primitives.invalidate_cached_if_stale(
-                            target=exec_result.target,
-                            source=exec_result.grounding_source,
-                            screen_changed=diff.changed,
-                        )
-                        screen_changed = diff.changed
-                        diff_ratio = diff.changed_ratio
-                        verified = True if diff.changed else None
-                        reason = (
-                            f"Screen changed ({diff.changed_ratio:.2%})"
-                            if diff.changed
-                            else "Batched intermediate step"
-                        )
-                        verify_usage = None
-                    else:
-                        after = await self._primitives.screenshot()
-                        (
-                            verified,
-                            reason,
-                            screen_changed,
-                            diff_ratio,
-                            verify_usage,
-                        ) = await self._verify_execution(
-                            vision=vision,
-                            plan=sub_plan,
-                            result=exec_result,
-                            before=sub_before,
-                            after=after,
-                        )
-                    verify_ms = (time.perf_counter() - verify_start) * 1000.0
-                    prev_after = after
-
-                    step_usage = sub_plan_usage
-                    if verify_usage is not None:
-                        total_usage = total_usage + verify_usage
-                        step_usage = (
-                            (step_usage + verify_usage)
-                            if step_usage is not None
-                            else verify_usage
-                        )
-
-                    step_total_ms = (time.perf_counter() - sub_step_start) * 1000.0
-                    ground_ms = exec_result.ground_ms
-                    act_ms = max(0.0, exec_result.latency_ms - ground_ms)
-                    timings = StepTimings(
-                        plan_ms=sub_plan_ms,
-                        ground_ms=ground_ms,
-                        act_ms=act_ms,
-                        verify_ms=verify_ms,
-                        total_ms=step_total_ms,
-                    )
-
-                    enriched_result = exec_result.model_copy(
-                        update={
-                            "screen_changed": screen_changed,
-                            "target": exec_result.target or sub_plan.target_description,
-                            "planner_point": exec_result.planner_point or sub_plan.planner_point,
-                        }
-                    )
-                    record = self._record_direct_step(
-                        enriched_result,
-                        screenshot=sub_before,
-                        plan=sub_plan,
-                        verified=verified,
-                        verification_reason=reason,
-                        usage=step_usage,
-                        timings=timings,
-                    )
-                    run_steps.append(record)
-                    if on_step is not None:
-                        on_step(record)
-
-                    raw_grounder_text = exec_result.details.get("grounder_raw_text")
-                    if isinstance(raw_grounder_text, str):
-                        sub_prompt_ctx["grounder_raw_text"] = raw_grounder_text
-
-                    await self._primitives.tracer.record(
-                        TraceEvent(
-                            step=record.step_index,
-                            kind=enriched_result.kind,
-                            invocation_id=call_ctx.invocation_id,
-                            api=call_ctx.api,
-                            goal=goal,
-                            action_args=self._plan_action_args(sub_plan),
-                            source=call_ctx.source,
-                            batch=step_batch,
-                            target=enriched_result.target,
-                            point=enriched_result.point,
-                            planner_point=enriched_result.planner_point,
-                            planner_grounder_delta_px=enriched_result.planner_grounder_delta_px,
-                            box=sub_plan.target_box,
-                            grounding_source=enriched_result.grounding_source,
-                            succeeded=enriched_result.succeeded,
-                            latency_ms=step_total_ms,
-                            timings=timings,
-                            usage=step_usage,
-                            diff_ratio=diff_ratio,
-                            reasoning=sub_plan.reasoning,
-                            reflection=sub_plan.reflection,
-                            expected_outcome=sub_plan.expected_outcome,
-                            verified=verified,
-                            verification_reason=reason,
-                            prompt_context=sub_prompt_ctx,
-                            metadata={
-                                "screen_changed": screen_changed,
-                                **enriched_result.details,
-                            },
-                        ),
-                        screenshot=sub_before,
-                        after_screenshot=after,
-                    )
-
-            total_ms = (time.perf_counter() - start_total) * 1000.0
+            total_ms = state.elapsed_ms()
             if raise_on_max_steps:
                 raise MaxStepsExceededError(
                     f"Goal {goal!r} did not finish within max_steps={max_steps}."
@@ -1092,7 +1120,7 @@ class AsyncAgent:
                 goal=goal,
                 succeeded=False,
                 summary=f"Reached max_steps={max_steps} without completing goal.",
-                steps=run_steps,
+                steps=state.run_steps,
                 total_latency_ms=total_ms,
-                total_usage=total_usage,
+                total_usage=state.total_usage,
             )

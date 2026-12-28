@@ -117,14 +117,14 @@ def test_check_local_molmo_dependencies_reports_missing_packages(mocker: MockerF
 def test_cli_serve_molmo_help_and_invocation(mocker: MockerFixture) -> None:
     from iris.core.config import IrisConfig
 
-    mocker.patch("iris.cli.app._load_config", return_value=IrisConfig(_env_file=None))
+    mocker.patch("iris.cli.serving.load_config", return_value=IrisConfig(_env_file=None))
     runner = CliRunner()
     help_res = runner.invoke(cli_app, ["serve-molmo", "--help"])
     assert help_res.exit_code == 0
     assert "--model-path" in help_res.stdout
     assert "--profile" in help_res.stdout
 
-    mock_run = mocker.patch("iris.cli.app.run_molmo_server")
+    mock_run = mocker.patch("iris.cli.serving.run_molmo_server")
     run_res = runner.invoke(
         cli_app,
         ["serve-molmo", "--model-path", "/models/Molmo", "--port", "8123", "--no-4bit"],
@@ -197,7 +197,7 @@ def test_cli_serve_molmo_help_and_invocation(mocker: MockerFixture) -> None:
 def test_cli_quantize_molmo_invocation(mocker: MockerFixture, tmp_path: object) -> None:
     runner = CliRunner()
     out_dir = str(tmp_path) + "/Molmo-bnb4"
-    mock_export = mocker.patch("iris.cli.app.export_quantized_molmo", return_value=out_dir)
+    mock_export = mocker.patch("iris.cli.serving.export_quantized_molmo", return_value=out_dir)
     res = runner.invoke(
         cli_app,
         ["quantize-molmo", "--model-path", "/models/Molmo", "--out", out_dir],

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import math
 import time
 from collections.abc import Sequence
 from typing import Any, TypeVar
@@ -17,12 +16,12 @@ from iris.core.errors import (
     GroundingError,
     VisionError,
 )
-from iris.core.geometry import clamp01, normalized_to_pixel
 from iris.core.protocols import ConfirmationHook, Driver, Grounder, Tracer, VisionProvider
 from iris.core.types import (
     ActionKind,
     ActionResult,
     GroundingResult,
+    GroundingSource,
     MouseButton,
     NormalizedBox,
     NormalizedPoint,
@@ -31,22 +30,17 @@ from iris.core.types import (
     TraceEvent,
 )
 from iris.engine.diff import compare_screenshots
+from iris.engine.grounding_guard import (
+    compute_point_delta_px as compute_point_delta_px,
+)
+from iris.engine.grounding_guard import (
+    locate_with_drift_guard,
+)
 from iris.grounders.cached import CachingGrounder
-from iris.trace.callsite import call_scope, describe_component
+from iris.trace.callsite import CallContext, call_scope, describe_component
 from iris.trace.noop import NoOpTracer
 
 TModel = TypeVar("TModel", bound=BaseModel)
-
-
-def compute_point_delta_px(
-    a: NormalizedPoint,
-    b: NormalizedPoint,
-    screenshot: Screenshot,
-) -> float:
-    """Compute Euclidean pixel distance between two normalized points on `screenshot`."""
-    pa = normalized_to_pixel(a, screenshot.size)
-    pb = normalized_to_pixel(b, screenshot.size)
-    return round(math.hypot(pa.x - pb.x, pa.y - pb.y), 1)
 
 
 def _read_vision_usage(vision: VisionProvider) -> TokenUsage | None:
@@ -150,6 +144,59 @@ class AsyncPrimitives:
                 f"ConfirmationHook denied action `{kind}` on target={target!r}."
             )
 
+    async def _record_trace(
+        self,
+        *,
+        step: int,
+        kind: str,
+        call_ctx: CallContext,
+        action_args: dict[str, Any],
+        target: str | None = None,
+        point: NormalizedPoint | None = None,
+        planner_point: NormalizedPoint | None = None,
+        planner_grounder_delta_px: float | None = None,
+        box: NormalizedBox | None = None,
+        grounding_source: GroundingSource | None = None,
+        succeeded: bool = True,
+        latency_ms: float = 0.0,
+        diff_ratio: float | None = None,
+        usage: TokenUsage | None = None,
+        reasoning: str | None = None,
+        error: str | None = None,
+        prompt_context: dict[str, Any] | None = None,
+        metadata: dict[str, Any] | None = None,
+        screenshot: Screenshot | None = None,
+        after_screenshot: Screenshot | None = None,
+        include_goal: bool = True,
+    ) -> None:
+        await self._tracer.record(
+            TraceEvent(
+                step=step,
+                kind=kind,
+                invocation_id=call_ctx.invocation_id,
+                api=call_ctx.api,
+                goal=call_ctx.goal if include_goal else None,
+                action_args=action_args,
+                source=call_ctx.source,
+                target=target,
+                point=point,
+                planner_point=planner_point,
+                planner_grounder_delta_px=planner_grounder_delta_px,
+                box=box,
+                grounding_source=grounding_source,
+                succeeded=succeeded,
+                latency_ms=latency_ms,
+                diff_ratio=diff_ratio,
+                usage=usage,
+                reasoning=reasoning,
+                error=error,
+                prompt_context=prompt_context or {},
+                metadata=metadata or {},
+            ),
+            screenshot=screenshot,
+            after_screenshot=after_screenshot,
+        )
+
     async def _resolve_target(
         self,
         target: str | NormalizedPoint,
@@ -165,84 +212,14 @@ class AsyncPrimitives:
                 None,
             )
         grounder = self._require_grounder(action_name)
-        located = await grounder.locate(screenshot, target, hint=hint)
-        max_drift = self._config.max_grounder_drift_ratio
-        if hint is not None and max_drift > 0.0:
-            inside_padded_box = False
-            effective_max_drift = max_drift
-            if hint_box is not None:
-                box_w = hint_box.x2 - hint_box.x1
-                box_h = hint_box.y2 - hint_box.y1
-                pad_x = max(0.01, 0.35 * box_w)
-                pad_y = max(0.01, 0.35 * box_h)
-                inside_padded_box = (
-                    (hint_box.x1 - pad_x) <= located.point.x <= (hint_box.x2 + pad_x)
-                    and (hint_box.y1 - pad_y) <= located.point.y <= (hint_box.y2 + pad_y)
-                )
-                if not inside_padded_box:
-                    box_diag = math.hypot(box_w, box_h)
-                    effective_max_drift = min(max_drift, max(0.05, 1.25 * box_diag))
-            norm_drift = math.hypot(located.point.x - hint.x, located.point.y - hint.y)
-            if not inside_padded_box and norm_drift > effective_max_drift:
-                zoomed_point: NormalizedPoint | None = None
-                zoomed_raw: str | None = None
-                if hint_box is not None and screenshot.width >= 640:
-                    box_w = hint_box.x2 - hint_box.x1
-                    box_h = hint_box.y2 - hint_box.y1
-                    crop_w = min(0.5, max(0.18, 3.0 * box_w))
-                    crop_h = min(0.5, max(0.18, 3.0 * box_h))
-                    cx1 = clamp01(hint.x - crop_w / 2.0)
-                    cy1 = clamp01(hint.y - crop_h / 2.0)
-                    cx2 = clamp01(cx1 + crop_w)
-                    cy2 = clamp01(cy1 + crop_h)
-                    cx1 = clamp01(cx2 - crop_w)
-                    cy1 = clamp01(cy2 - crop_h)
-                    if cx2 > cx1 and cy2 > cy1:
-                        crop_box = NormalizedBox(x1=cx1, y1=cy1, x2=cx2, y2=cy2)
-                        cropped_shot = Screenshot.from_pil(screenshot.crop_normalized(crop_box))
-                        local_hint = NormalizedPoint(
-                            x=clamp01((hint.x - cx1) / (cx2 - cx1)),
-                            y=clamp01((hint.y - cy1) / (cy2 - cy1)),
-                        )
-                        try:
-                            zoom_res = await grounder.locate(cropped_shot, target, hint=local_hint)
-                            gx = clamp01(cx1 + zoom_res.point.x * (cx2 - cx1))
-                            gy = clamp01(cy1 + zoom_res.point.y * (cy2 - cy1))
-                            pad_x = max(0.01, 0.35 * box_w)
-                            pad_y = max(0.01, 0.35 * box_h)
-                            if (hint_box.x1 - pad_x) <= gx <= (hint_box.x2 + pad_x) and (
-                                hint_box.y1 - pad_y
-                            ) <= gy <= (hint_box.y2 + pad_y):
-                                zoomed_point = NormalizedPoint(x=gx, y=gy)
-                                zoomed_raw = (
-                                    f"[zoom_drift_retry: ({located.point.x:.3f}, "
-                                    f"{located.point.y:.3f}) -> ({gx:.3f}, {gy:.3f})]"
-                                )
-                        except GroundingError:
-                            zoomed_point = None
-
-                if zoomed_point is not None:
-                    located = GroundingResult(
-                        point=zoomed_point,
-                        box=located.box,
-                        confidence=located.confidence,
-                        source="model",
-                        raw_text=zoomed_raw,
-                        latency_ms=located.latency_ms,
-                    )
-                else:
-                    located = GroundingResult(
-                        point=hint,
-                        box=located.box,
-                        confidence=located.confidence,
-                        source="direct",
-                        raw_text=(
-                            f"[drift_guard fallback: grounder=({located.point.x:.3f}, "
-                            f"{located.point.y:.3f}) drifted {norm_drift:.3f} > "
-                            f"{effective_max_drift:.3f}]"
-                        ),
-                        latency_ms=located.latency_ms,
-                    )
+        located = await locate_with_drift_guard(
+            grounder,
+            screenshot,
+            target,
+            hint=hint,
+            hint_box=hint_box,
+            max_drift=self._config.max_grounder_drift_ratio,
+        )
         return located, target
 
     async def screenshot(self) -> Screenshot:
@@ -262,26 +239,22 @@ class AsyncPrimitives:
             shot = screenshot or await self._driver.screenshot()
             grounder = self._require_grounder("ground")
             result = await grounder.locate(shot, target, hint=hint)
-            await self._tracer.record(
-                TraceEvent(
-                    step=step,
-                    kind="ground",
-                    invocation_id=call_ctx.invocation_id,
-                    api=call_ctx.api,
-                    action_args={"target": target},
-                    source=call_ctx.source,
-                    target=target,
-                    point=result.point,
-                    box=result.box,
-                    grounding_source=result.source,
-                    succeeded=True,
-                    latency_ms=result.latency_ms,
-                    prompt_context={
-                        "grounder": describe_component(self._grounder),
-                        "grounder_raw_text": result.raw_text,
-                    },
-                ),
+            await self._record_trace(
+                step=step,
+                kind="ground",
+                call_ctx=call_ctx,
+                action_args={"target": target},
+                target=target,
+                point=result.point,
+                box=result.box,
+                grounding_source=result.source,
+                latency_ms=result.latency_ms,
+                prompt_context={
+                    "grounder": describe_component(self._grounder),
+                    "grounder_raw_text": result.raw_text,
+                },
                 screenshot=shot,
+                include_goal=False,
             )
             return result
 
@@ -382,35 +355,29 @@ class AsyncPrimitives:
 
             elapsed_ms = (time.perf_counter() - start_t) * 1000.0
             if record_trace:
-                await self._tracer.record(
-                    TraceEvent(
-                        step=step,
-                        kind=kind,
-                        invocation_id=call_ctx.invocation_id,
-                        api=call_ctx.api,
-                        goal=call_ctx.goal,
-                        action_args={"button": button, "clicks": clicks},
-                        source=call_ctx.source,
-                        target=target_desc,
-                        point=located.point,
-                        planner_point=hint,
-                        planner_grounder_delta_px=delta_px,
-                        box=located.box,
-                        grounding_source=located.source,
-                        succeeded=True,
-                        latency_ms=elapsed_ms,
-                        diff_ratio=diff_ratio,
-                        prompt_context={
-                            "grounder": describe_component(self._grounder),
-                            "grounder_raw_text": located.raw_text,
-                        },
-                        metadata={
-                            "button": button,
-                            "clicks": clicks,
-                            "screen_changed": screen_changed,
-                            **({"dry_run": True} if is_dry_run else {}),
-                        },
-                    ),
+                await self._record_trace(
+                    step=step,
+                    kind=kind,
+                    call_ctx=call_ctx,
+                    action_args={"button": button, "clicks": clicks},
+                    target=target_desc,
+                    point=located.point,
+                    planner_point=hint,
+                    planner_grounder_delta_px=delta_px,
+                    box=located.box,
+                    grounding_source=located.source,
+                    latency_ms=elapsed_ms,
+                    diff_ratio=diff_ratio,
+                    prompt_context={
+                        "grounder": describe_component(self._grounder),
+                        "grounder_raw_text": located.raw_text,
+                    },
+                    metadata={
+                        "button": button,
+                        "clicks": clicks,
+                        "screen_changed": screen_changed,
+                        **({"dry_run": True} if is_dry_run else {}),
+                    },
                     screenshot=before,
                     after_screenshot=after,
                 )
@@ -530,26 +497,20 @@ class AsyncPrimitives:
                 )
             elapsed_ms = (time.perf_counter() - start_t) * 1000.0
             if record_trace:
-                await self._tracer.record(
-                    TraceEvent(
-                        step=step,
-                        kind="drag",
-                        invocation_id=ctx.invocation_id,
-                        api=ctx.api,
-                        goal=ctx.goal,
-                        action_args={"button": button, "duration_s": duration_s},
-                        source=ctx.source,
-                        target=target_summary,
-                        point=end_loc.point,
-                        grounding_source=start_loc.source,
-                        succeeded=True,
-                        latency_ms=elapsed_ms,
-                        metadata={
-                            "start": start_loc.point.model_dump(),
-                            "end": end_loc.point.model_dump(),
-                            **({"dry_run": True} if is_dry_run else {}),
-                        },
-                    ),
+                await self._record_trace(
+                    step=step,
+                    kind="drag",
+                    call_ctx=ctx,
+                    action_args={"button": button, "duration_s": duration_s},
+                    target=target_summary,
+                    point=end_loc.point,
+                    grounding_source=start_loc.source,
+                    latency_ms=elapsed_ms,
+                    metadata={
+                        "start": start_loc.point.model_dump(),
+                        "end": end_loc.point.model_dump(),
+                        **({"dry_run": True} if is_dry_run else {}),
+                    },
                     screenshot=before,
                 )
             return ActionResult(
@@ -587,7 +548,7 @@ class AsyncPrimitives:
             before = screenshot or await self._driver.screenshot()
             point: NormalizedPoint | None = None
             target_desc: str | None = None
-            source = None
+            source: GroundingSource | None = None
             ground_ms = 0.0
             delta_px: float | None = None
             if target is not None:
@@ -614,28 +575,22 @@ class AsyncPrimitives:
                 await self._driver.scroll(delta_y, point=point, delta_x=delta_x)
             elapsed_ms = (time.perf_counter() - start_t) * 1000.0
             if record_trace:
-                await self._tracer.record(
-                    TraceEvent(
-                        step=step,
-                        kind="scroll",
-                        invocation_id=ctx.invocation_id,
-                        api=ctx.api,
-                        goal=ctx.goal,
-                        action_args={"delta_y": delta_y, "delta_x": delta_x},
-                        source=ctx.source,
-                        target=target_desc,
-                        point=point,
-                        planner_point=hint,
-                        planner_grounder_delta_px=delta_px,
-                        grounding_source=source,
-                        succeeded=True,
-                        latency_ms=elapsed_ms,
-                        metadata={
-                            "delta_y": delta_y,
-                            "delta_x": delta_x,
-                            **({"dry_run": True} if is_dry_run else {}),
-                        },
-                    ),
+                await self._record_trace(
+                    step=step,
+                    kind="scroll",
+                    call_ctx=ctx,
+                    action_args={"delta_y": delta_y, "delta_x": delta_x},
+                    target=target_desc,
+                    point=point,
+                    planner_point=hint,
+                    planner_grounder_delta_px=delta_px,
+                    grounding_source=source,
+                    latency_ms=elapsed_ms,
+                    metadata={
+                        "delta_y": delta_y,
+                        "delta_x": delta_x,
+                        **({"dry_run": True} if is_dry_run else {}),
+                    },
                     screenshot=before,
                 )
             return ActionResult(
@@ -673,21 +628,18 @@ class AsyncPrimitives:
         """Type Unicode text, optionally focusing `target`, clearing first, or pressing Enter."""
         is_dry_run = self._is_dry_run(dry_run)
         text_preview = text if len(text) <= 200 else f"{text[:197]}..."
-        with call_scope(
-            "iris.type_text",
-            call_args={
-                "text": text_preview,
-                "paste": paste,
-                **({"clear": True} if clear else {}),
-                **({"press_enter": True} if press_enter else {}),
-            },
-        ) as call_ctx:
+        flags: dict[str, Any] = {
+            "paste": paste,
+            **({"clear": True} if clear else {}),
+            **({"press_enter": True} if press_enter else {}),
+        }
+        with call_scope("iris.type_text", call_args={"text": text_preview, **flags}) as call_ctx:
             start_t = time.perf_counter()
             point: NormalizedPoint | None = None
             planner_point: NormalizedPoint | None = None
             delta_px: float | None = None
             target_desc: str | None = None
-            source = None
+            source: GroundingSource | None = None
             ground_ms = 0.0
             grounder_raw_text: str | None = None
             if target is not None:
@@ -733,36 +685,22 @@ class AsyncPrimitives:
                     await self._driver.press(["enter"])
             elapsed_ms = (time.perf_counter() - start_t) * 1000.0
             if record_trace:
-                await self._tracer.record(
-                    TraceEvent(
-                        step=step,
-                        kind="type_text",
-                        invocation_id=call_ctx.invocation_id,
-                        api=call_ctx.api,
-                        goal=call_ctx.goal,
-                        action_args={
-                            "text": text_preview,
-                            "text_length": len(text),
-                            "paste": paste,
-                            **({"clear": True} if clear else {}),
-                            **({"press_enter": True} if press_enter else {}),
-                        },
-                        source=call_ctx.source,
-                        target=target_desc,
-                        point=point,
-                        planner_point=planner_point,
-                        planner_grounder_delta_px=delta_px,
-                        grounding_source=source,
-                        succeeded=True,
-                        latency_ms=elapsed_ms,
-                        metadata={
-                            "text_length": len(text),
-                            "paste": paste,
-                            **({"clear": True} if clear else {}),
-                            **({"press_enter": True} if press_enter else {}),
-                            **({"dry_run": True} if is_dry_run else {}),
-                        },
-                    )
+                await self._record_trace(
+                    step=step,
+                    kind="type_text",
+                    call_ctx=call_ctx,
+                    action_args={"text": text_preview, "text_length": len(text), **flags},
+                    target=target_desc,
+                    point=point,
+                    planner_point=planner_point,
+                    planner_grounder_delta_px=delta_px,
+                    grounding_source=source,
+                    latency_ms=elapsed_ms,
+                    metadata={
+                        "text_length": len(text),
+                        **flags,
+                        **({"dry_run": True} if is_dry_run else {}),
+                    },
                 )
             return ActionResult(
                 kind="type_text",
@@ -777,9 +715,7 @@ class AsyncPrimitives:
                 details={
                     "text": text_preview,
                     "text_length": len(text),
-                    "paste": paste,
-                    **({"clear": True} if clear else {}),
-                    **({"press_enter": True} if press_enter else {}),
+                    **flags,
                     **({"dry_run": True} if is_dry_run else {}),
                     **({"grounder_raw_text": grounder_raw_text} if grounder_raw_text else {}),
                 },
@@ -803,31 +739,23 @@ class AsyncPrimitives:
             if not is_dry_run:
                 await self._driver.press(chord)
             elapsed_ms = (time.perf_counter() - start_t) * 1000.0
+            meta = {"keys": chord, **({"dry_run": True} if is_dry_run else {})}
             if record_trace:
-                await self._tracer.record(
-                    TraceEvent(
-                        step=step,
-                        kind="press",
-                        invocation_id=call_ctx.invocation_id,
-                        api=call_ctx.api,
-                        goal=call_ctx.goal,
-                        action_args={"keys": chord_str},
-                        source=call_ctx.source,
-                        target=chord_str,
-                        succeeded=True,
-                        latency_ms=elapsed_ms,
-                        metadata={
-                            "keys": chord,
-                            **({"dry_run": True} if is_dry_run else {}),
-                        },
-                    )
+                await self._record_trace(
+                    step=step,
+                    kind="press",
+                    call_ctx=call_ctx,
+                    action_args={"keys": chord_str},
+                    target=chord_str,
+                    latency_ms=elapsed_ms,
+                    metadata=meta,
                 )
             return ActionResult(
                 kind="press",
                 succeeded=True,
                 target=chord_str,
                 latency_ms=elapsed_ms,
-                details={"keys": chord, **({"dry_run": True} if is_dry_run else {})},
+                details=meta,
             )
 
     async def hold_key(
@@ -859,36 +787,27 @@ class AsyncPrimitives:
                 else:
                     await self._driver.press([clean_key])
             elapsed_ms = (time.perf_counter() - start_t) * 1000.0
+            meta = {
+                "key": clean_key,
+                "duration_s": duration_s,
+                **({"dry_run": True} if is_dry_run else {}),
+            }
             if record_trace:
-                await self._tracer.record(
-                    TraceEvent(
-                        step=step,
-                        kind="press",
-                        invocation_id=call_ctx.invocation_id,
-                        api=call_ctx.api,
-                        goal=call_ctx.goal,
-                        action_args={"key": clean_key, "duration_s": duration_s},
-                        source=call_ctx.source,
-                        target=clean_key,
-                        succeeded=True,
-                        latency_ms=elapsed_ms,
-                        metadata={
-                            "key": clean_key,
-                            "duration_s": duration_s,
-                            **({"dry_run": True} if is_dry_run else {}),
-                        },
-                    )
+                await self._record_trace(
+                    step=step,
+                    kind="press",
+                    call_ctx=call_ctx,
+                    action_args={"key": clean_key, "duration_s": duration_s},
+                    target=clean_key,
+                    latency_ms=elapsed_ms,
+                    metadata=meta,
                 )
             return ActionResult(
                 kind="press",
                 succeeded=True,
                 target=clean_key,
                 latency_ms=elapsed_ms,
-                details={
-                    "key": clean_key,
-                    "duration_s": duration_s,
-                    **({"dry_run": True} if is_dry_run else {}),
-                },
+                details=meta,
             )
 
     async def wait(self, seconds: float, *, record_trace: bool = True) -> ActionResult:
@@ -899,19 +818,13 @@ class AsyncPrimitives:
             await self._driver.wait(seconds)
             elapsed_ms = (time.perf_counter() - start_t) * 1000.0
             if record_trace:
-                await self._tracer.record(
-                    TraceEvent(
-                        step=step,
-                        kind="wait",
-                        invocation_id=call_ctx.invocation_id,
-                        api=call_ctx.api,
-                        goal=call_ctx.goal,
-                        action_args={"seconds": seconds},
-                        source=call_ctx.source,
-                        succeeded=True,
-                        latency_ms=elapsed_ms,
-                        metadata={"seconds": seconds},
-                    )
+                await self._record_trace(
+                    step=step,
+                    kind="wait",
+                    call_ctx=call_ctx,
+                    action_args={"seconds": seconds},
+                    latency_ms=elapsed_ms,
+                    metadata={"seconds": seconds},
                 )
             return ActionResult(
                 kind="wait",
@@ -934,22 +847,19 @@ class AsyncPrimitives:
             shot = screenshot or await self._driver.screenshot()
             satisfied, reason = await vision.see(shot, condition)
             elapsed_ms = (time.perf_counter() - start_t) * 1000.0
-            await self._tracer.record(
-                TraceEvent(
-                    step=step,
-                    kind="see",
-                    invocation_id=call_ctx.invocation_id,
-                    api=call_ctx.api,
-                    action_args={"condition": condition},
-                    source=call_ctx.source,
-                    target=condition,
-                    succeeded=satisfied,
-                    latency_ms=elapsed_ms,
-                    usage=_read_vision_usage(vision),
-                    reasoning=reason,
-                    prompt_context={"vision_model": describe_component(vision)},
-                ),
+            await self._record_trace(
+                step=step,
+                kind="see",
+                call_ctx=call_ctx,
+                action_args={"condition": condition},
+                target=condition,
+                succeeded=satisfied,
+                latency_ms=elapsed_ms,
+                usage=_read_vision_usage(vision),
+                reasoning=reason,
+                prompt_context={"vision_model": describe_component(vision)},
                 screenshot=shot,
+                include_goal=False,
             )
             return satisfied
 
@@ -970,22 +880,18 @@ class AsyncPrimitives:
             shot = screenshot or await self._driver.screenshot()
             data = await vision.extract(shot, prompt, schema)
             elapsed_ms = (time.perf_counter() - start_t) * 1000.0
-            await self._tracer.record(
-                TraceEvent(
-                    step=step,
-                    kind="extract",
-                    invocation_id=call_ctx.invocation_id,
-                    api=call_ctx.api,
-                    action_args={"prompt": prompt, "schema": schema.__name__},
-                    source=call_ctx.source,
-                    target=prompt,
-                    succeeded=True,
-                    latency_ms=elapsed_ms,
-                    usage=_read_vision_usage(vision),
-                    prompt_context={"vision_model": describe_component(vision)},
-                    metadata={"schema": schema.__name__},
-                ),
+            await self._record_trace(
+                step=step,
+                kind="extract",
+                call_ctx=call_ctx,
+                action_args={"prompt": prompt, "schema": schema.__name__},
+                target=prompt,
+                latency_ms=elapsed_ms,
+                usage=_read_vision_usage(vision),
+                prompt_context={"vision_model": describe_component(vision)},
+                metadata={"schema": schema.__name__},
                 screenshot=shot,
+                include_goal=False,
             )
             return data
 
@@ -1003,23 +909,20 @@ class AsyncPrimitives:
             shot = screenshot or await self._driver.screenshot()
             satisfied, reason = await vision.see(shot, condition)
             elapsed_ms = (time.perf_counter() - start_t) * 1000.0
-            await self._tracer.record(
-                TraceEvent(
-                    step=step,
-                    kind="expect",
-                    invocation_id=call_ctx.invocation_id,
-                    api=call_ctx.api,
-                    action_args={"condition": condition},
-                    source=call_ctx.source,
-                    target=condition,
-                    succeeded=satisfied,
-                    latency_ms=elapsed_ms,
-                    usage=_read_vision_usage(vision),
-                    reasoning=reason,
-                    error=None if satisfied else reason,
-                    prompt_context={"vision_model": describe_component(vision)},
-                ),
+            await self._record_trace(
+                step=step,
+                kind="expect",
+                call_ctx=call_ctx,
+                action_args={"condition": condition},
+                target=condition,
+                succeeded=satisfied,
+                latency_ms=elapsed_ms,
+                usage=_read_vision_usage(vision),
+                reasoning=reason,
+                error=None if satisfied else reason,
+                prompt_context={"vision_model": describe_component(vision)},
                 screenshot=shot,
+                include_goal=False,
             )
             if not satisfied:
                 raise ExpectationFailedError(f"Expectation failed for {condition!r}: {reason}")
@@ -1050,42 +953,34 @@ class AsyncPrimitives:
                 shot = await self._driver.screenshot()
                 satisfied, reason = await vision.see(shot, condition)
                 if satisfied:
-                    step = self._next_step()
-                    await self._tracer.record(
-                        TraceEvent(
-                            step=step,
-                            kind="wait_for",
-                            invocation_id=call_ctx.invocation_id,
-                            api=call_ctx.api,
-                            action_args={"condition": condition, "timeout_s": resolved_timeout},
-                            source=call_ctx.source,
-                            target=condition,
-                            succeeded=True,
-                            reasoning=reason,
-                            prompt_context={"vision_model": describe_component(vision)},
-                        ),
+                    await self._record_trace(
+                        step=self._next_step(),
+                        kind="wait_for",
+                        call_ctx=call_ctx,
+                        action_args={"condition": condition, "timeout_s": resolved_timeout},
+                        target=condition,
+                        succeeded=True,
+                        reasoning=reason,
+                        prompt_context={"vision_model": describe_component(vision)},
                         screenshot=shot,
+                        include_goal=False,
                     )
                     return
                 last_reason = reason
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
-                    step = self._next_step()
-                    await self._tracer.record(
-                        TraceEvent(
-                            step=step,
-                            kind="wait_for",
-                            invocation_id=call_ctx.invocation_id,
-                            api=call_ctx.api,
-                            action_args={"condition": condition, "timeout_s": resolved_timeout},
-                            source=call_ctx.source,
-                            target=condition,
-                            succeeded=False,
-                            reasoning=last_reason,
-                            error=f"Timed out after {resolved_timeout:.1f}s",
-                            prompt_context={"vision_model": describe_component(vision)},
-                        ),
+                    await self._record_trace(
+                        step=self._next_step(),
+                        kind="wait_for",
+                        call_ctx=call_ctx,
+                        action_args={"condition": condition, "timeout_s": resolved_timeout},
+                        target=condition,
+                        succeeded=False,
+                        reasoning=last_reason,
+                        error=f"Timed out after {resolved_timeout:.1f}s",
+                        prompt_context={"vision_model": describe_component(vision)},
                         screenshot=shot,
+                        include_goal=False,
                     )
                     raise ExpectationFailedError(
                         f"Timed out after {resolved_timeout:.1f}s waiting for {condition!r}: "
