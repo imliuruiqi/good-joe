@@ -36,3 +36,28 @@ jobs:
 
       - name: Unit tests (pytest)
         run: uv run pytest -m "not integration" -q
+
+  trace-ui:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: trace-ui/package-lock.json
+
+      - name: Install dependencies
+        run: npm --prefix trace-ui ci
+
+      - name: Typecheck & lint (tsc + biome)
+        run: npm --prefix trace-ui run check
+
+      - name: Build single-file offline templates
+        run: npm --prefix trace-ui run build
+
+      - name: Verify compiled templates are up to date
+        run: git diff --exit-code src/iris/trace/_report_template.html src/iris/trace/_index_template.html
