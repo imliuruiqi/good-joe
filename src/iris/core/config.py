@@ -11,7 +11,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 VerificationPolicy = Literal["always", "on_no_change", "never"]
 GrounderKind = Literal["molmo", "molmo_local", "openai"]
 MolmoProfileKind = Literal["balanced", "fast", "turbo", "fp8"]
-DriverKind = Literal["auto", "windows", "android", "rdp", "remote"]
+DriverKind = Literal["auto", "windows", "linux", "android", "rdp", "remote"]
 CaptureBackend = Literal["auto", "dxgi", "gdi"]
 OpenAIGrounderPreset = Literal["holo15", "holo2", "ui_venus", "qwen_vl"]
 

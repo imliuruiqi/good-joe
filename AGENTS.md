@@ -16,6 +16,7 @@ src/iris/
 ├── drivers/            # OS, remote RDP & mobile execution backends
 │   ├── windows/        # WindowsDriver package: driver.py (DPI v2, SendInput, Unicode/paste, Esc),
 │   │                   #   capture.py (pure-ctypes DXGI ~17ms 4K + GDI mss), overlay.py, win32_types.py
+│   ├── linux.py        # LinuxDriver (X11 mss+xdotool+xclip / Wayland grim+ydotool+wl-copy)
 │   ├── rdp.py          # Agentless RDPDriver (simple-rdp: TLS+NLA, 1080p ~2ms, UTF-16LE Chinese)
 │   ├── remote.py       # RemoteWorkerDriver (HTTP client to `iris worker` for 4K/DXGI/games/sandbox)
 │   ├── android.py      # Zero-dep AndroidDriver over ADB (screencap, tap/swipe, ADBKeyboard)

@@ -18,6 +18,14 @@ from iris.drivers.android import (
     resolve_android_keycode,
 )
 from iris.drivers.base import assert_not_in_fail_safe_corner
+from iris.drivers.linux import (
+    LinuxDriver,
+    LinuxSessionKind,
+    detect_linux_session,
+    parse_xdotool_mouse_location,
+    parse_xrandr_dimensions,
+    resolve_linux_keysym,
+)
 from iris.drivers.process import (
     close_process,
     focus_window,
@@ -32,10 +40,13 @@ from iris.drivers.windows import WindowsDriver, resolve_virtual_key
 
 def create_default_driver(config: DriverConfig | None = None) -> Driver:
     """Create the default OS driver for the current platform."""
-    if sys.platform == "win32":
+    platform: str = sys.platform
+    if platform == "win32":
         return WindowsDriver(config=config)
+    if platform.startswith("linux"):
+        return LinuxDriver(config=config)
     raise UnsupportedPlatformError(
-        f"No built-in Driver implementation for platform {sys.platform!r} yet."
+        f"No built-in Driver implementation for platform {platform!r} yet."
     )
 
 
@@ -49,11 +60,13 @@ def create_driver(
     rdp: RdpConfig | None = None,
     remote: RemoteDriverConfig | None = None,
 ) -> Driver:
-    """Create a concrete `Driver` for desktop, mobile (`android`), `rdp`, or `remote` worker."""
+    """Create a concrete `Driver` for Windows, Linux, Android, RDP, or remote worker."""
     if kind == "auto":
         return create_default_driver(config=config)
     if kind == "windows":
         return WindowsDriver(config=config)
+    if kind == "linux":
+        return LinuxDriver(config=config)
     if kind == "android":
         return AndroidDriver(
             serial=adb_serial,
@@ -71,6 +84,8 @@ def create_driver(
 __all__ = [
     "AdbDevice",
     "AndroidDriver",
+    "LinuxDriver",
+    "LinuxSessionKind",
     "RDPDriver",
     "RemoteWorkerDriver",
     "WindowsDriver",
@@ -78,6 +93,7 @@ __all__ = [
     "close_process",
     "create_default_driver",
     "create_driver",
+    "detect_linux_session",
     "escape_adb_input_text",
     "focus_window",
     "get_window_rect",
@@ -87,7 +103,10 @@ __all__ = [
     "parse_adb_devices",
     "parse_wm_density",
     "parse_wm_size",
+    "parse_xdotool_mouse_location",
+    "parse_xrandr_dimensions",
     "resolve_android_keycode",
+    "resolve_linux_keysym",
     "resolve_rdp_key",
     "resolve_virtual_key",
 ]

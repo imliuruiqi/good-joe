@@ -42,7 +42,7 @@ DriverOpt = Annotated[
     DriverKind | None,
     typer.Option(
         "--driver",
-        help="Target driver: auto | windows | android | rdp | remote (IRIS_DRIVER_KIND).",
+        help="Target driver: auto | windows | linux | android | rdp | remote (IRIS_DRIVER_KIND).",
     ),
 ]
 MachineOpt = Annotated[

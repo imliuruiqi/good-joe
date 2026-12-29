@@ -68,6 +68,7 @@ from iris.core import (
 from iris.drivers import (
     AdbDevice,
     AndroidDriver,
+    LinuxDriver,
     RDPDriver,
     RemoteWorkerDriver,
     WindowsDriver,
@@ -167,6 +168,7 @@ __all__ = [
     "Iris",
     "IrisConfig",
     "IrisError",
+    "LinuxDriver",
     "LocalArtifactTracer",
     "LocalExperienceStore",
     "LocalMolmoGrounder",
