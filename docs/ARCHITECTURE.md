@@ -89,7 +89,7 @@ sequenceDiagram
 | Protocol | Responsibility | Built-in Implementations |
 |---|---|---|
 | `Driver` | Screen capture & input injection in `[0.0, 1.0]` space | `WindowsDriver` (DXGI/GDI), `RDPDriver` (Agentless RDP), `RemoteWorkerDriver` (`iris worker` HTTP), `AndroidDriver` (ADB) |
-| `MachineProvider` | Agentless VM/sandbox lifecycle (start/stop/restart/snapshot/restore) | `HyperVMachineProvider` (PowerShell/WMI, no-UAC Hyper-V Admins) |
+| `MachineProvider` | Agentless VM/sandbox lifecycle (start/stop/restart/snapshot/restore) | `HyperVMachineProvider` (Win Pro/Ent, no-UAC), `VirtualBoxMachineProvider` (Win Home/macOS/Linux) |
 | `Grounder` | Natural-language target -> `NormalizedPoint` | `MolmoPointHttpGrounder`, `OpenAIVisionGrounder`, `ZoomInGrounder`, `CachingGrounder` |
 | `ActionCache` | Zero-model local visual coordinate cache | `VisualPatchCache` (OpenCV), `NoOpActionCache` |
 | `ExperienceStore` | High-level multi-step trajectory memory | `LocalExperienceStore` (JSONL EN+CJK), `NoOpExperienceStore` |

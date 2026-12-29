@@ -118,6 +118,9 @@ from iris.grounders import (
 from iris.machines import (
     HyperVMachineProvider,
     HyperVPermissionStatus,
+    MachineProviderKind,
+    VirtualBoxMachineProvider,
+    VirtualBoxPermissionStatus,
     create_machine_provider,
 )
 from iris.mcp_server import McpTransport, create_mcp_server, run_mcp_server
@@ -170,6 +173,7 @@ __all__ = [
     "MachineError",
     "MachineInfo",
     "MachineProvider",
+    "MachineProviderKind",
     "MachineSnapshot",
     "MachineState",
     "MaxStepsExceededError",
@@ -204,6 +208,8 @@ __all__ = [
     "Tracer",
     "UnsupportedPlatformError",
     "VerificationPolicy",
+    "VirtualBoxMachineProvider",
+    "VirtualBoxPermissionStatus",
     "VisionError",
     "VisionProvider",
     "VisualPatchCache",

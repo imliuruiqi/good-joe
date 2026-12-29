@@ -22,7 +22,8 @@ src/iris/
 │   └── process.py      # App/window lifecycle: launch_app, focus_window, get_window_rect, is_process_running, close_process
 ├── worker/             # Lightweight Starlette HTTP worker daemon (`iris worker`, zero AI deps)
 ├── machines/           # Agentless isolated VM / sandbox lifecycle providers
-│   ├── hyperv.py       # HyperVMachineProvider (start/stop/restart/snapshot/restore/diff-clone/init-windows)
+│   ├── hyperv.py       # HyperVMachineProvider (Win Pro/Ent: start/stop/snapshot/restore/diff-clone/init-windows)
+│   ├── virtualbox.py   # VirtualBoxMachineProvider (Win Home/macOS/Linux via VBoxManage + linked clones)
 │   └── unattend.py     # Zero-dep ISO9660+Joliet builder & Windows Autounattend.xml generator
 ├── grounders/          # UI coordinate locators
 │   ├── molmo.py        # MolmoPointHttpGrounder client

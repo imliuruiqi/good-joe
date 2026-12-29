@@ -26,7 +26,7 @@ from iris.drivers import (
 from iris.engine.factory import build_primitives
 from iris.engine.primitives import AsyncPrimitives
 from iris.grounders import create_grounder
-from iris.machines import HyperVMachineProvider
+from iris.machines import create_machine_provider
 from iris.mcp.batch import resolve_target_or_point as _resolve_target_or_point
 from iris.mcp.tools_actions import register_action_tools
 from iris.mcp.tools_lifecycle import register_lifecycle_tools
@@ -146,7 +146,7 @@ def create_mcp_server(
     def _get_machine_provider() -> MachineProvider:
         nonlocal cached_provider
         if cached_provider is None:
-            cached_provider = HyperVMachineProvider()
+            cached_provider = create_machine_provider("auto")
         return cached_provider
 
     register_lifecycle_tools(

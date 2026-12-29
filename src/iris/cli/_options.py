@@ -13,7 +13,7 @@ from iris.core.config import DriverKind, GrounderKind, IrisConfig, OpenAIGrounde
 from iris.core.errors import MachineError, VisionError
 from iris.engine.sync import run_sync
 from iris.grounders import create_grounder
-from iris.machines import HyperVMachineProvider
+from iris.machines import MachineProviderKind, create_machine_provider
 
 MolmoUrlOpt = Annotated[
     str | None,
@@ -49,7 +49,7 @@ MachineOpt = Annotated[
     str | None,
     typer.Option(
         "--machine",
-        help="Hyper-V VM name (auto-starts if off, resolves IPv4, and uses --driver rdp).",
+        help="Managed VM name (Hyper-V or VirtualBox; auto-starts, resolves IPv4, uses RDP).",
     ),
 ]
 RdpHostOpt = Annotated[
@@ -112,12 +112,19 @@ def load_config() -> IrisConfig:
     return IrisConfig()
 
 
-def resolve_machine_rdp_host(machine: str, *, timeout_s: float = 120.0) -> str:
-    """Ensure Hyper-V VM `machine` is running and return its active IPv4 address."""
-    provider = HyperVMachineProvider()
+def resolve_machine_rdp_host(
+    machine: str,
+    *,
+    provider_kind: MachineProviderKind = "auto",
+    timeout_s: float = 120.0,
+) -> str:
+    """Ensure managed VM `machine` is running and return its active IPv4 address."""
+    provider = create_machine_provider(provider_kind)
     info = run_sync(provider.start(machine, wait_for_ip=True, timeout_s=timeout_s))
     if not info.ip_address:
-        raise MachineError(f"Hyper-V VM {machine!r} started but did not report an IPv4 address.")
+        raise MachineError(
+            f"VM {machine!r} ({provider.provider_name}) started without reporting an IPv4 address."
+        )
     return info.ip_address
 
 

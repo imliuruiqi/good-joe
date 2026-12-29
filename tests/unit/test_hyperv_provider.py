@@ -136,6 +136,7 @@ async def test_hyperv_provider_lifecycle_methods(mocker: MockerFixture, tmp_path
 
 def test_machine_cli_subcommands(mocker: MockerFixture) -> None:
     fake = mocker.MagicMock(spec=HyperVMachineProvider)
+    fake.provider_name = "hyperv"
     fake.check_permissions = AsyncMock(
         return_value=HyperVPermissionStatus(
             powershell_path="pwsh",
