@@ -9,11 +9,13 @@ import inspect
 import time
 from collections.abc import Callable, Coroutine, Iterator, Sequence
 from pathlib import Path
-from typing import Any, Self
+from typing import TYPE_CHECKING, Any, Self
 
 from dotenv import load_dotenv
 from pydantic import BaseModel
-from pydantic_ai.models import Model
+
+if TYPE_CHECKING:
+    from pydantic_ai.models import Model
 
 from iris.core.config import IrisConfig
 from iris.core.errors import IrisError

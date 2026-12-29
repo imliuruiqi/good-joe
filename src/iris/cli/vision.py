@@ -43,7 +43,6 @@ from iris.cli._options import (
 from iris.core.config import IrisConfig
 from iris.core.errors import IrisError
 from iris.engine.sync import Agent, Iris
-from iris.mcp_server import build_dynamic_extract_schema
 from iris.trace import LocalArtifactTracer, make_run_name
 
 
@@ -262,6 +261,8 @@ def register_vision_commands(app: typer.Typer) -> None:
             output_schema = None
             if extract_fields is not None:
                 try:
+                    from iris.mcp_server import build_dynamic_extract_schema
+
                     parsed_fields = parse_extract_fields(extract_fields)
                     output_schema = build_dynamic_extract_schema(parsed_fields)
                 except Exception as exc:

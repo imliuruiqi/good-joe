@@ -2,6 +2,12 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from iris.mcp_server import McpTransport, create_mcp_server, run_mcp_server
+    from iris.vision import PydanticAIVisionProvider
+
 from iris.cache import (
     LocalExperienceStore,
     NoOpActionCache,
@@ -126,10 +132,27 @@ from iris.machines import (
     VirtualBoxPermissionStatus,
     create_machine_provider,
 )
-from iris.mcp_server import McpTransport, create_mcp_server, run_mcp_server
 from iris.trace import LocalArtifactTracer, NoOpTracer, annotate_screenshot
-from iris.vision import PydanticAIVisionProvider
 from iris.worker import create_worker_app, run_worker_server
+
+_LAZY_EXPORTS: dict[str, tuple[str, str]] = {
+    "McpTransport": ("iris.mcp_server", "McpTransport"),
+    "create_mcp_server": ("iris.mcp_server", "create_mcp_server"),
+    "run_mcp_server": ("iris.mcp_server", "run_mcp_server"),
+    "PydanticAIVisionProvider": ("iris.vision", "PydanticAIVisionProvider"),
+}
+
+
+def __getattr__(name: str) -> Any:
+    spec = _LAZY_EXPORTS.get(name)
+    if spec is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    module_name, attr_name = spec
+    import importlib
+
+    value = getattr(importlib.import_module(module_name), attr_name)
+    globals()[name] = value
+    return value
 
 __version__ = "0.1.0"
 

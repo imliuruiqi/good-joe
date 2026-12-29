@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-
-from pydantic_ai.models import Model
+from typing import TYPE_CHECKING, cast
 
 from iris.cache.experience import LocalExperienceStore
 from iris.cache.visual import VisualPatchCache
@@ -25,7 +24,23 @@ from iris.engine.primitives import AsyncPrimitives
 from iris.grounders import create_grounder
 from iris.grounders.cached import CachingGrounder
 from iris.trace.local import LocalArtifactTracer
-from iris.vision.pydantic_ai import PydanticAIVisionProvider
+
+if TYPE_CHECKING:
+    from pydantic_ai.models import Model
+
+
+def _resolve_vision(
+    vision: VisionProvider | str | Model | None,
+    *,
+    thinking_budget: int | None,
+) -> VisionProvider | None:
+    if vision is None:
+        return None
+    if isinstance(vision, str) or not hasattr(vision, "plan_step"):
+        from iris.vision.pydantic_ai import PydanticAIVisionProvider
+
+        return PydanticAIVisionProvider(vision, thinking_budget=thinking_budget)
+    return cast("VisionProvider", vision)
 
 
 def build_primitives(
@@ -62,13 +77,9 @@ def build_primitives(
     if resolved_grounder is not None and resolved_cache is not None:
         resolved_grounder = CachingGrounder(resolved_grounder, resolved_cache)
 
-    resolved_vision: VisionProvider | None = (
-        PydanticAIVisionProvider(
-            vision,
-            thinking_budget=resolved_config.vision_thinking_budget,
-        )
-        if isinstance(vision, (str, Model))
-        else vision
+    resolved_vision = _resolve_vision(
+        vision,
+        thinking_budget=resolved_config.vision_thinking_budget,
     )
     resolved_tracer: Tracer | None = (
         LocalArtifactTracer(

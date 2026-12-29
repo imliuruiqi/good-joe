@@ -329,3 +329,30 @@ async def test_init_windows_vm_and_cli_machine_resolution(
     kwargs2 = resolve_session_kwargs(rdp_host="10.0.0.8", rdp_username="u", rdp_password="p")
     assert kwargs2["config"].driver_kind == "rdp"
     assert kwargs2["config"].rdp.host == "10.0.0.8"
+
+
+@pytest.mark.asyncio
+async def test_hyperv_linux_arp_ip_fallback_query(mocker: MockerFixture) -> None:
+    provider = HyperVMachineProvider(powershell_path="pwsh")
+    captured: list[str] = []
+
+    async def _fake_ps(script: str, *, timeout_s: float = 120.0) -> str:
+        del timeout_s
+        captured.append(script)
+        return json.dumps(
+            {
+                "Name": "iris-ubuntu-poc",
+                "State": "Running",
+                "ProcessorCount": 4,
+                "MemoryAssigned": 4 * 1024 * 1024 * 1024,
+                "IPAddresses": ["172.25.71.6"],
+                "Snapshots": ["clean-base"],
+            }
+        )
+
+    mocker.patch.object(provider, "_run_ps", side_effect=_fake_ps)
+    listed = await provider.list_machines()
+    inspected = await provider.inspect("iris-ubuntu-poc")
+    assert listed[0].ip_address == "172.25.71.6"
+    assert inspected.ip_address == "172.25.71.6"
+    assert all("Get-NetNeighbor" in s and "LinkLayerAddress" in s for s in captured)

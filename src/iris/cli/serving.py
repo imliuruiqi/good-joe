@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any, Literal
 
 import typer
 
@@ -34,7 +34,6 @@ from iris.cli._options import (
 )
 from iris.cli.install_agent import AgentTarget, install_agent_integration
 from iris.drivers import create_driver
-from iris.mcp_server import McpTransport, run_mcp_server
 from iris.serving.molmo import (
     MOLMO_PROFILES,
     MolmoProfile,
@@ -44,6 +43,13 @@ from iris.serving.molmo import (
     run_molmo_server,
 )
 from iris.worker import run_worker_server
+
+
+def run_mcp_server(*args: Any, **kwargs: Any) -> None:
+    """Lazily delegate to `iris.mcp_server.run_mcp_server` so `iris worker` needs no MCP deps."""
+    from iris.mcp_server import run_mcp_server as _run_mcp_server
+
+    _run_mcp_server(*args, **kwargs)
 
 
 def register_serving_commands(app: typer.Typer) -> None:
@@ -210,7 +216,7 @@ def register_serving_commands(app: typer.Typer) -> None:
     @app.command("mcp")
     def mcp_cmd(
         transport: Annotated[
-            McpTransport,
+            Literal["stdio", "streamable-http", "sse"],
             typer.Option("--transport", help="MCP transport: stdio | streamable-http | sse."),
         ] = "stdio",
         host: Annotated[str, typer.Option("--host", help="HTTP/SSE bind host.")] = "127.0.0.1",
