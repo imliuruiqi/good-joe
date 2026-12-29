@@ -42,7 +42,7 @@ DriverOpt = Annotated[
     DriverKind | None,
     typer.Option(
         "--driver",
-        help="Target driver: auto | windows | android | rdp (IRIS_DRIVER_KIND).",
+        help="Target driver: auto | windows | android | rdp | remote (IRIS_DRIVER_KIND).",
     ),
 ]
 MachineOpt = Annotated[
@@ -67,6 +67,14 @@ RdpUserOpt = Annotated[
 RdpPasswordOpt = Annotated[
     str | None,
     typer.Option("--rdp-password", help="Remote Windows RDP password for --driver rdp."),
+]
+RemoteUrlOpt = Annotated[
+    str | None,
+    typer.Option("--remote-url", help="Remote `iris worker` URL (e.g. http://192.168.1.50:8765)."),
+]
+RemoteTokenOpt = Annotated[
+    str | None,
+    typer.Option("--remote-token", help="Optional Bearer token for `iris worker`."),
 ]
 AdbSerialOpt = Annotated[
     str | None,
@@ -113,6 +121,28 @@ def resolve_machine_rdp_host(machine: str, *, timeout_s: float = 120.0) -> str:
     return info.ip_address
 
 
+def resolve_driver_target(
+    *,
+    driver_kind: DriverKind | None = None,
+    machine: str | None = None,
+    rdp_host: str | None = None,
+    remote_url: str | None = None,
+) -> tuple[DriverKind | None, str | None]:
+    """Resolve effective `(driver_kind, rdp_host)` from CLI target flags."""
+    resolved_host = rdp_host
+    resolved_driver = driver_kind
+    if remote_url is not None and resolved_driver is None:
+        resolved_driver = "remote"
+    elif machine is not None:
+        if resolved_host is None:
+            resolved_host = resolve_machine_rdp_host(machine)
+        if resolved_driver is None:
+            resolved_driver = "rdp"
+    elif resolved_host is not None and resolved_driver is None:
+        resolved_driver = "rdp"
+    return resolved_driver, resolved_host
+
+
 def resolve_session_kwargs(
     *,
     molmo_url: str | None = None,
@@ -128,6 +158,8 @@ def resolve_session_kwargs(
     rdp_port: int | None = None,
     rdp_username: str | None = None,
     rdp_password: str | None = None,
+    remote_url: str | None = None,
+    remote_token: str | None = None,
     dry_run: bool = False,
     vision: str | None = None,
     cache_dir: Path | None = None,
@@ -136,15 +168,12 @@ def resolve_session_kwargs(
     require_vision: bool = False,
 ) -> dict[str, Any]:
     """Assemble keyword arguments for `Iris(...)` / `Agent(...)` from CLI flags + `.env`."""
-    resolved_host = rdp_host
-    resolved_driver = driver_kind
-    if machine is not None:
-        if resolved_host is None:
-            resolved_host = resolve_machine_rdp_host(machine)
-        if resolved_driver is None:
-            resolved_driver = "rdp"
-    elif resolved_host is not None and resolved_driver is None:
-        resolved_driver = "rdp"
+    resolved_driver, resolved_host = resolve_driver_target(
+        driver_kind=driver_kind,
+        machine=machine,
+        rdp_host=rdp_host,
+        remote_url=remote_url,
+    )
 
     cfg = load_config().with_overrides(
         driver_kind=resolved_driver,
@@ -154,6 +183,8 @@ def resolve_session_kwargs(
         rdp_port=rdp_port,
         rdp_username=rdp_username,
         rdp_password=rdp_password,
+        remote_url=remote_url,
+        remote_token=remote_token,
         grounder_kind=grounder_kind,
         dry_run=True if dry_run else None,
     )

@@ -33,6 +33,8 @@ from iris.cli._options import (
     RdpPasswordOpt,
     RdpPortOpt,
     RdpUserOpt,
+    RemoteTokenOpt,
+    RemoteUrlOpt,
     TraceDirOpt,
     VisionOpt,
     parse_extract_fields,
@@ -60,6 +62,8 @@ def register_vision_commands(app: typer.Typer) -> None:
         rdp_port: RdpPortOpt = None,
         rdp_user: RdpUserOpt = None,
         rdp_password: RdpPasswordOpt = None,
+        remote_url: RemoteUrlOpt = None,
+        remote_token: RemoteTokenOpt = None,
         json_output: JsonOpt = False,
     ) -> None:
         """Check whether a visual condition holds on screen (exit 0 if true, 1 if false)."""
@@ -75,6 +79,8 @@ def register_vision_commands(app: typer.Typer) -> None:
                     rdp_port=rdp_port,
                     rdp_username=rdp_user,
                     rdp_password=rdp_password,
+                    remote_url=remote_url,
+                    remote_token=remote_token,
                     require_vision=True,
                 )
             ) as client:
@@ -100,6 +106,8 @@ def register_vision_commands(app: typer.Typer) -> None:
         rdp_port: RdpPortOpt = None,
         rdp_user: RdpUserOpt = None,
         rdp_password: RdpPasswordOpt = None,
+        remote_url: RemoteUrlOpt = None,
+        remote_token: RemoteTokenOpt = None,
         json_output: JsonOpt = False,
     ) -> None:
         """Assert that a visual condition is currently true."""
@@ -115,6 +123,8 @@ def register_vision_commands(app: typer.Typer) -> None:
                     rdp_port=rdp_port,
                     rdp_username=rdp_user,
                     rdp_password=rdp_password,
+                    remote_url=remote_url,
+                    remote_token=remote_token,
                     require_vision=True,
                 )
             ) as client:
@@ -137,6 +147,8 @@ def register_vision_commands(app: typer.Typer) -> None:
         rdp_port: RdpPortOpt = None,
         rdp_user: RdpUserOpt = None,
         rdp_password: RdpPasswordOpt = None,
+        remote_url: RemoteUrlOpt = None,
+        remote_token: RemoteTokenOpt = None,
         timeout: Annotated[float, typer.Option("--timeout", help="Timeout in seconds.")] = 10.0,
         interval: Annotated[float, typer.Option("--interval", help="Poll interval seconds.")] = 0.5,
         json_output: JsonOpt = False,
@@ -155,6 +167,8 @@ def register_vision_commands(app: typer.Typer) -> None:
                         rdp_port=rdp_port,
                         rdp_username=rdp_user,
                         rdp_password=rdp_password,
+                        remote_url=remote_url,
+                        remote_token=remote_token,
                         require_vision=True,
                     )
                 ) as client,
@@ -184,6 +198,8 @@ def register_vision_commands(app: typer.Typer) -> None:
         rdp_port: RdpPortOpt = None,
         rdp_user: RdpUserOpt = None,
         rdp_password: RdpPasswordOpt = None,
+        remote_url: RemoteUrlOpt = None,
+        remote_token: RemoteTokenOpt = None,
         use_grounder: Annotated[
             bool,
             typer.Option(
@@ -265,6 +281,8 @@ def register_vision_commands(app: typer.Typer) -> None:
                 rdp_port=rdp_port,
                 rdp_username=rdp_user,
                 rdp_password=rdp_password,
+                remote_url=remote_url,
+                remote_token=remote_token,
                 dry_run=dry_run,
                 vision=vision,
                 cache_dir=cache_dir,

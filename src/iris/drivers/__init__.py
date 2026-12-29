@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sys
 
-from iris.core.config import DriverConfig, DriverKind, RdpConfig
+from iris.core.config import DriverConfig, DriverKind, RdpConfig, RemoteDriverConfig
 from iris.core.errors import UnsupportedPlatformError
 from iris.core.protocols import Driver
 from iris.drivers.android import (
@@ -26,6 +26,7 @@ from iris.drivers.process import (
     launch_app,
 )
 from iris.drivers.rdp import RDPDriver, resolve_rdp_key
+from iris.drivers.remote import RemoteWorkerDriver
 from iris.drivers.windows import WindowsDriver, resolve_virtual_key
 
 
@@ -46,8 +47,9 @@ def create_driver(
     adb_path: str = "adb",
     adb_server_port: int | None = None,
     rdp: RdpConfig | None = None,
+    remote: RemoteDriverConfig | None = None,
 ) -> Driver:
-    """Create a concrete `Driver` for desktop (`auto`/`windows`), mobile (`android`), or `rdp`."""
+    """Create a concrete `Driver` for desktop, mobile (`android`), `rdp`, or `remote` worker."""
     if kind == "auto":
         return create_default_driver(config=config)
     if kind == "windows":
@@ -61,6 +63,8 @@ def create_driver(
         )
     if kind == "rdp":
         return RDPDriver(rdp=rdp or RdpConfig(), config=config)
+    if kind == "remote":
+        return RemoteWorkerDriver(remote=remote or RemoteDriverConfig(), config=config)
     raise UnsupportedPlatformError(f"Unsupported driver kind: {kind!r}")
 
 
@@ -68,6 +72,7 @@ __all__ = [
     "AdbDevice",
     "AndroidDriver",
     "RDPDriver",
+    "RemoteWorkerDriver",
     "WindowsDriver",
     "assert_not_in_fail_safe_corner",
     "close_process",

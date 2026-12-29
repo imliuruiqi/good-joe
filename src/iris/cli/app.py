@@ -22,9 +22,11 @@ from iris.cli._options import (
     RdpPasswordOpt,
     RdpPortOpt,
     RdpUserOpt,
+    RemoteTokenOpt,
+    RemoteUrlOpt,
     load_config,
     parse_extract_fields,
-    resolve_machine_rdp_host,
+    resolve_driver_target,
 )
 from iris.cli.actions import register_action_commands
 from iris.cli.machines import machine_app
@@ -62,19 +64,18 @@ def doctor(
     rdp_port: RdpPortOpt = None,
     rdp_user: RdpUserOpt = None,
     rdp_password: RdpPasswordOpt = None,
+    remote_url: RemoteUrlOpt = None,
+    remote_token: RemoteTokenOpt = None,
     json_output: JsonOpt = False,
 ) -> None:
-    """Check target driver display geometry (Windows/Android/RDP) and Grounder connectivity."""
+    """Check target driver display geometry (Windows/Android/RDP/Remote) and Grounder."""
     with cli_guard(json_output=json_output):
-        resolved_host = rdp_host
-        resolved_driver = driver
-        if machine is not None:
-            if resolved_host is None:
-                resolved_host = resolve_machine_rdp_host(machine)
-            if resolved_driver is None:
-                resolved_driver = "rdp"
-        elif resolved_host is not None and resolved_driver is None:
-            resolved_driver = "rdp"
+        resolved_driver, resolved_host = resolve_driver_target(
+            driver_kind=driver,
+            machine=machine,
+            rdp_host=rdp_host,
+            remote_url=remote_url,
+        )
 
         cfg = load_config().with_overrides(
             driver_kind=resolved_driver,
@@ -83,6 +84,8 @@ def doctor(
             rdp_port=rdp_port,
             rdp_username=rdp_user,
             rdp_password=rdp_password,
+            remote_url=remote_url,
+            remote_token=remote_token,
         )
         resolved_driver_kind = cfg.driver_kind
         resolved_serial = cfg.adb_serial
@@ -104,6 +107,7 @@ def doctor(
                 adb_path=cfg.adb_path,
                 adb_server_port=cfg.adb_server_port,
                 rdp=cfg.rdp,
+                remote=cfg.remote,
             )
             display = drv.display_info()
             grounder = create_grounder(cfg, kind=resolved_kind, base_url=resolved_url)

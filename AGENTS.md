@@ -17,10 +17,13 @@ src/iris/
 │   ├── windows/        # WindowsDriver package: driver.py (DPI v2, SendInput, Unicode/paste, Esc),
 │   │                   #   capture.py (pure-ctypes DXGI ~17ms 4K + GDI mss), overlay.py, win32_types.py
 │   ├── rdp.py          # Agentless RDPDriver (simple-rdp: TLS+NLA, 1080p ~2ms, UTF-16LE Chinese)
+│   ├── remote.py       # RemoteWorkerDriver (HTTP client to `iris worker` for 4K/DXGI/games/sandbox)
 │   ├── android.py      # Zero-dep AndroidDriver over ADB (screencap, tap/swipe, ADBKeyboard)
 │   └── process.py      # App/window lifecycle: launch_app, focus_window, get_window_rect, is_process_running, close_process
+├── worker/             # Lightweight Starlette HTTP worker daemon (`iris worker`, zero AI deps)
 ├── machines/           # Agentless isolated VM / sandbox lifecycle providers
-│   └── hyperv.py       # HyperVMachineProvider (start/stop/restart/snapshot/restore/diff-clone, no-UAC)
+│   ├── hyperv.py       # HyperVMachineProvider (start/stop/restart/snapshot/restore/diff-clone/init-windows)
+│   └── unattend.py     # Zero-dep ISO9660+Joliet builder & Windows Autounattend.xml generator
 ├── grounders/          # UI coordinate locators
 │   ├── molmo.py        # MolmoPointHttpGrounder client
 │   ├── openai_vision.py# OpenAIVisionGrounder (Holo1.5/2, UI-Venus, Qwen-VL, llama-server/Ollama)

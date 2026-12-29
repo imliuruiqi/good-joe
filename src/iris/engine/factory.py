@@ -48,6 +48,7 @@ def build_primitives(
         adb_path=resolved_config.adb_path,
         adb_server_port=resolved_config.adb_server_port,
         rdp=resolved_config.rdp,
+        remote=resolved_config.remote,
     )
 
     resolved_grounder: Grounder | None = (

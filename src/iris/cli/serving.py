@@ -25,12 +25,15 @@ from iris.cli._options import (
     RdpPasswordOpt,
     RdpPortOpt,
     RdpUserOpt,
+    RemoteTokenOpt,
+    RemoteUrlOpt,
     TraceDirOpt,
     VisionOpt,
     load_config,
-    resolve_machine_rdp_host,
+    resolve_driver_target,
 )
 from iris.cli.install_agent import AgentTarget, install_agent_integration
+from iris.drivers import create_driver
 from iris.mcp_server import McpTransport, run_mcp_server
 from iris.serving.molmo import (
     MOLMO_PROFILES,
@@ -40,6 +43,7 @@ from iris.serving.molmo import (
     resolve_molmo_profile,
     run_molmo_server,
 )
+from iris.worker import run_worker_server
 
 
 def register_serving_commands(app: typer.Typer) -> None:
@@ -224,6 +228,8 @@ def register_serving_commands(app: typer.Typer) -> None:
         rdp_port: RdpPortOpt = None,
         rdp_user: RdpUserOpt = None,
         rdp_password: RdpPasswordOpt = None,
+        remote_url: RemoteUrlOpt = None,
+        remote_token: RemoteTokenOpt = None,
         use_grounder: Annotated[
             bool,
             typer.Option(
@@ -243,15 +249,12 @@ def register_serving_commands(app: typer.Typer) -> None:
     ) -> None:
         """Start the Iris Model Context Protocol (MCP) Server for external AI agents."""
         with cli_guard():
-            resolved_host = rdp_host
-            resolved_driver = driver
-            if machine is not None:
-                if resolved_host is None:
-                    resolved_host = resolve_machine_rdp_host(machine)
-                if resolved_driver is None:
-                    resolved_driver = "rdp"
-            elif resolved_host is not None and resolved_driver is None:
-                resolved_driver = "rdp"
+            resolved_driver, resolved_host = resolve_driver_target(
+                driver_kind=driver,
+                machine=machine,
+                rdp_host=rdp_host,
+                remote_url=remote_url,
+            )
 
             run_mcp_server(
                 transport=transport,
@@ -264,6 +267,8 @@ def register_serving_commands(app: typer.Typer) -> None:
                 rdp_port=rdp_port,
                 rdp_username=rdp_user,
                 rdp_password=rdp_password,
+                remote_url=remote_url,
+                remote_token=remote_token,
                 grounder_kind=grounder_kind,
                 grounder_url=grounder_url or molmo_url,
                 grounder_model=grounder_model,
@@ -274,6 +279,39 @@ def register_serving_commands(app: typer.Typer) -> None:
                 trace_dir=trace_dir,
                 dry_run=dry_run,
             )
+
+    @app.command("worker")
+    def worker_cmd(
+        host: Annotated[str, typer.Option("--host", help="Bind host address.")] = "0.0.0.0",
+        port: Annotated[int, typer.Option("--port", "-p", help="Bind TCP port.")] = 8765,
+        token: Annotated[
+            str | None,
+            typer.Option(
+                "--token",
+                help="Optional Bearer auth token (default: IRIS_REMOTE__TOKEN).",
+            ),
+        ] = None,
+        driver: DriverOpt = None,
+        adb_serial: AdbSerialOpt = None,
+        adb_port: AdbPortOpt = None,
+    ) -> None:
+        """Start the lightweight HTTP worker daemon exposing local DXGI/ADB driver remotely."""
+        with cli_guard():
+            cfg = load_config().with_overrides(
+                driver_kind=driver,
+                adb_serial=adb_serial,
+                adb_server_port=adb_port,
+                remote_token=token,
+            )
+            local_kind = cfg.driver_kind if cfg.driver_kind not in ("remote", "rdp") else "auto"
+            drv = create_driver(
+                local_kind,
+                config=cfg.driver,
+                adb_serial=cfg.adb_serial,
+                adb_path=cfg.adb_path,
+                adb_server_port=cfg.adb_server_port,
+            )
+            run_worker_server(drv, host=host, port=port, token=cfg.remote.token)
 
     @app.command("install-agent")
     def install_agent_cmd(

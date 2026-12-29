@@ -11,7 +11,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 VerificationPolicy = Literal["always", "on_no_change", "never"]
 GrounderKind = Literal["molmo", "molmo_local", "openai"]
 MolmoProfileKind = Literal["balanced", "fast", "turbo", "fp8"]
-DriverKind = Literal["auto", "windows", "android", "rdp"]
+DriverKind = Literal["auto", "windows", "android", "rdp", "remote"]
 CaptureBackend = Literal["auto", "dxgi", "gdi"]
 OpenAIGrounderPreset = Literal["holo15", "holo2", "ui_venus", "qwen_vl"]
 
@@ -57,6 +57,19 @@ class RdpConfig(BaseModel):
     use_fast_path_input: bool = True
     initial_frame_wait_s: float = Field(default=1.5, ge=0.0, le=30.0)
     chars_per_second: float = Field(default=30.0, gt=0.0)
+
+
+class RemoteDriverConfig(BaseModel):
+    """HTTP client settings for connecting to a remote `iris worker` daemon."""
+
+    model_config = ConfigDict(frozen=True)
+
+    url: str | None = None
+    token: str | None = Field(default=None, repr=False)
+    timeout_s: float = Field(default=30.0, gt=0.0)
+    max_image_size: int | None = Field(default=None, ge=320, le=7680)
+    jpeg_quality: int = Field(default=90, ge=50, le=100)
+    lossless: bool = False
 
 
 class TraceConfig(BaseModel):
@@ -122,6 +135,7 @@ class IrisConfig(BaseSettings):
 
     driver: DriverConfig = Field(default_factory=DriverConfig)
     rdp: RdpConfig = Field(default_factory=RdpConfig)
+    remote: RemoteDriverConfig = Field(default_factory=RemoteDriverConfig)
     trace: TraceConfig = Field(default_factory=TraceConfig)
     cache: CacheConfig = Field(default_factory=CacheConfig)
     verification_policy: VerificationPolicy = "on_no_change"
@@ -141,6 +155,8 @@ class IrisConfig(BaseSettings):
         rdp_port: int | None = None,
         rdp_username: str | None = None,
         rdp_password: str | None = None,
+        remote_url: str | None = None,
+        remote_token: str | None = None,
         grounder_kind: GrounderKind | None = None,
         dry_run: bool | None = None,
         vision_thinking_budget: int | None = None,
@@ -164,6 +180,13 @@ class IrisConfig(BaseSettings):
             rdp_updates["password"] = rdp_password
         if rdp_updates:
             updates["rdp"] = self.rdp.model_copy(update=rdp_updates)
+        remote_updates: dict[str, object] = {}
+        if remote_url is not None:
+            remote_updates["url"] = remote_url
+        if remote_token is not None:
+            remote_updates["token"] = remote_token
+        if remote_updates:
+            updates["remote"] = self.remote.model_copy(update=remote_updates)
         if grounder_kind is not None:
             updates["grounder_kind"] = grounder_kind
         if dry_run is not None and dry_run != self.dry_run:

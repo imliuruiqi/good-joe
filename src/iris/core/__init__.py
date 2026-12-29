@@ -10,6 +10,7 @@ from iris.core.config import (
     IrisConfig,
     OpenAIGrounderPreset,
     RdpConfig,
+    RemoteDriverConfig,
     TraceConfig,
     VerificationPolicy,
 )
@@ -119,6 +120,7 @@ __all__ = [
     "PlannedAction",
     "PlannedActionKind",
     "RdpConfig",
+    "RemoteDriverConfig",
     "Screenshot",
     "SourceLine",
     "SourceLocation",

@@ -25,6 +25,8 @@ from iris.cli._options import (
     RdpPasswordOpt,
     RdpPortOpt,
     RdpUserOpt,
+    RemoteTokenOpt,
+    RemoteUrlOpt,
     TraceDirOpt,
     resolve_session_kwargs,
 )
@@ -48,6 +50,8 @@ def register_action_commands(app: typer.Typer) -> None:
         rdp_port: RdpPortOpt = None,
         rdp_user: RdpUserOpt = None,
         rdp_password: RdpPasswordOpt = None,
+        remote_url: RemoteUrlOpt = None,
+        remote_token: RemoteTokenOpt = None,
         json_output: JsonOpt = False,
     ) -> None:
         """Capture the active display screenshot to a PNG file."""
@@ -63,6 +67,8 @@ def register_action_commands(app: typer.Typer) -> None:
                         rdp_port=rdp_port,
                         rdp_username=rdp_user,
                         rdp_password=rdp_password,
+                        remote_url=remote_url,
+                        remote_token=remote_token,
                     )
                 ) as client,
                 live_status("Capturing screenshot...", json_output=json_output),
@@ -95,6 +101,8 @@ def register_action_commands(app: typer.Typer) -> None:
         rdp_port: RdpPortOpt = None,
         rdp_user: RdpUserOpt = None,
         rdp_password: RdpPasswordOpt = None,
+        remote_url: RemoteUrlOpt = None,
+        remote_token: RemoteTokenOpt = None,
         cache_dir: CacheDirOpt = None,
         trace_dir: TraceDirOpt = None,
         json_output: JsonOpt = False,
@@ -116,6 +124,8 @@ def register_action_commands(app: typer.Typer) -> None:
                         rdp_port=rdp_port,
                         rdp_username=rdp_user,
                         rdp_password=rdp_password,
+                        remote_url=remote_url,
+                        remote_token=remote_token,
                         cache_dir=cache_dir,
                         trace_dir=trace_dir,
                         use_grounder=True,
@@ -165,6 +175,8 @@ def register_action_commands(app: typer.Typer) -> None:
         rdp_port: RdpPortOpt = None,
         rdp_user: RdpUserOpt = None,
         rdp_password: RdpPasswordOpt = None,
+        remote_url: RemoteUrlOpt = None,
+        remote_token: RemoteTokenOpt = None,
         cache_dir: CacheDirOpt = None,
         trace_dir: TraceDirOpt = None,
         json_output: JsonOpt = False,
@@ -184,6 +196,8 @@ def register_action_commands(app: typer.Typer) -> None:
                     rdp_port=rdp_port,
                     rdp_username=rdp_user,
                     rdp_password=rdp_password,
+                    remote_url=remote_url,
+                    remote_token=remote_token,
                     dry_run=dry_run,
                     cache_dir=cache_dir,
                     trace_dir=trace_dir,
@@ -232,6 +246,8 @@ def register_action_commands(app: typer.Typer) -> None:
         rdp_port: RdpPortOpt = None,
         rdp_user: RdpUserOpt = None,
         rdp_password: RdpPasswordOpt = None,
+        remote_url: RemoteUrlOpt = None,
+        remote_token: RemoteTokenOpt = None,
         cache_dir: CacheDirOpt = None,
         json_output: JsonOpt = False,
     ) -> None:
@@ -250,6 +266,8 @@ def register_action_commands(app: typer.Typer) -> None:
                     rdp_port=rdp_port,
                     rdp_username=rdp_user,
                     rdp_password=rdp_password,
+                    remote_url=remote_url,
+                    remote_token=remote_token,
                     dry_run=dry_run,
                     cache_dir=cache_dir,
                     use_grounder=target is not None,
@@ -274,6 +292,8 @@ def register_action_commands(app: typer.Typer) -> None:
         rdp_port: RdpPortOpt = None,
         rdp_user: RdpUserOpt = None,
         rdp_password: RdpPasswordOpt = None,
+        remote_url: RemoteUrlOpt = None,
+        remote_token: RemoteTokenOpt = None,
         json_output: JsonOpt = False,
     ) -> None:
         """Press a key or key chord."""
@@ -288,6 +308,8 @@ def register_action_commands(app: typer.Typer) -> None:
                     rdp_port=rdp_port,
                     rdp_username=rdp_user,
                     rdp_password=rdp_password,
+                    remote_url=remote_url,
+                    remote_token=remote_token,
                     dry_run=dry_run,
                 )
             ) as client:
@@ -314,6 +336,8 @@ def register_action_commands(app: typer.Typer) -> None:
         rdp_port: RdpPortOpt = None,
         rdp_user: RdpUserOpt = None,
         rdp_password: RdpPasswordOpt = None,
+        remote_url: RemoteUrlOpt = None,
+        remote_token: RemoteTokenOpt = None,
         json_output: JsonOpt = False,
     ) -> None:
         """Scroll vertically or horizontally."""
@@ -331,6 +355,8 @@ def register_action_commands(app: typer.Typer) -> None:
                     rdp_port=rdp_port,
                     rdp_username=rdp_user,
                     rdp_password=rdp_password,
+                    remote_url=remote_url,
+                    remote_token=remote_token,
                     dry_run=dry_run,
                     use_grounder=target is not None,
                 )

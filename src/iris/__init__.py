@@ -51,6 +51,7 @@ from iris.core import (
     PlannedAction,
     PlannedActionKind,
     RdpConfig,
+    RemoteDriverConfig,
     Screenshot,
     StepRecord,
     StepTimings,
@@ -68,6 +69,7 @@ from iris.drivers import (
     AdbDevice,
     AndroidDriver,
     RDPDriver,
+    RemoteWorkerDriver,
     WindowsDriver,
     close_process,
     create_default_driver,
@@ -121,6 +123,7 @@ from iris.machines import (
 from iris.mcp_server import McpTransport, create_mcp_server, run_mcp_server
 from iris.trace import LocalArtifactTracer, NoOpTracer, annotate_screenshot
 from iris.vision import PydanticAIVisionProvider
+from iris.worker import create_worker_app, run_worker_server
 
 __version__ = "0.1.0"
 
@@ -187,6 +190,8 @@ __all__ = [
     "PydanticAIVisionProvider",
     "RDPDriver",
     "RdpConfig",
+    "RemoteDriverConfig",
+    "RemoteWorkerDriver",
     "ScreenDiff",
     "Screenshot",
     "SlidingWindowMemory",
@@ -218,6 +223,7 @@ __all__ = [
     "create_grounder",
     "create_machine_provider",
     "create_mcp_server",
+    "create_worker_app",
     "double_click",
     "drag",
     "expect",
@@ -231,6 +237,7 @@ __all__ = [
     "press",
     "right_click",
     "run_mcp_server",
+    "run_worker_server",
     "screenshot",
     "scroll",
     "see",
