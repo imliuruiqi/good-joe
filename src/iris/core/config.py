@@ -11,7 +11,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 VerificationPolicy = Literal["always", "on_no_change", "never"]
 GrounderKind = Literal["molmo", "molmo_local", "openai"]
 MolmoProfileKind = Literal["balanced", "fast", "turbo", "fp8"]
-DriverKind = Literal["auto", "windows", "android"]
+DriverKind = Literal["auto", "windows", "android", "rdp"]
 CaptureBackend = Literal["auto", "dxgi", "gdi"]
 OpenAIGrounderPreset = Literal["holo15", "holo2", "ui_venus", "qwen_vl"]
 
@@ -39,6 +39,24 @@ class DriverConfig(BaseModel):
     takeover_threshold_px: int = Field(default=80, ge=10)
     highlight_clicks: bool = False
     highlight_duration_ms: int = Field(default=220, ge=50, le=2000)
+
+
+class RdpConfig(BaseModel):
+    """Agentless Remote Desktop Protocol (RDP) driver settings."""
+
+    model_config = ConfigDict(frozen=True)
+
+    host: str | None = None
+    port: int = Field(default=3389, ge=1, le=65535)
+    username: str | None = None
+    password: str | None = Field(default=None, repr=False)
+    domain: str | None = None
+    width: int = Field(default=1920, ge=640, le=3840)
+    height: int = Field(default=1080, ge=480, le=2160)
+    show_wallpaper: bool = False
+    use_fast_path_input: bool = True
+    initial_frame_wait_s: float = Field(default=1.5, ge=0.0, le=30.0)
+    chars_per_second: float = Field(default=30.0, gt=0.0)
 
 
 class TraceConfig(BaseModel):
@@ -103,11 +121,13 @@ class IrisConfig(BaseSettings):
     trace_dir: Path | None = None
 
     driver: DriverConfig = Field(default_factory=DriverConfig)
+    rdp: RdpConfig = Field(default_factory=RdpConfig)
     trace: TraceConfig = Field(default_factory=TraceConfig)
     cache: CacheConfig = Field(default_factory=CacheConfig)
     verification_policy: VerificationPolicy = "on_no_change"
     # Default 0: send only the current screenshot + full text history (saves ~65-75% image tokens)
     max_recent_screenshots: int = Field(default=0, ge=0, le=20)
+    speculative_prefetch: bool = True
     default_wait_timeout_s: float = Field(default=10.0, gt=0.0)
     default_poll_interval_s: float = Field(default=0.5, gt=0.0)
 
@@ -117,6 +137,10 @@ class IrisConfig(BaseSettings):
         driver_kind: DriverKind | None = None,
         adb_serial: str | None = None,
         adb_server_port: int | None = None,
+        rdp_host: str | None = None,
+        rdp_port: int | None = None,
+        rdp_username: str | None = None,
+        rdp_password: str | None = None,
         grounder_kind: GrounderKind | None = None,
         dry_run: bool | None = None,
         vision_thinking_budget: int | None = None,
@@ -129,6 +153,17 @@ class IrisConfig(BaseSettings):
             updates["adb_serial"] = adb_serial
         if adb_server_port is not None:
             updates["adb_server_port"] = adb_server_port
+        rdp_updates: dict[str, object] = {}
+        if rdp_host is not None:
+            rdp_updates["host"] = rdp_host
+        if rdp_port is not None:
+            rdp_updates["port"] = rdp_port
+        if rdp_username is not None:
+            rdp_updates["username"] = rdp_username
+        if rdp_password is not None:
+            rdp_updates["password"] = rdp_password
+        if rdp_updates:
+            updates["rdp"] = self.rdp.model_copy(update=rdp_updates)
         if grounder_kind is not None:
             updates["grounder_kind"] = grounder_kind
         if dry_run is not None and dry_run != self.dry_run:

@@ -38,7 +38,26 @@ GrounderPresetOpt = Annotated[
 ]
 DriverOpt = Annotated[
     DriverKind | None,
-    typer.Option("--driver", help="Target driver: auto | windows | android (IRIS_DRIVER_KIND)."),
+    typer.Option(
+        "--driver",
+        help="Target driver: auto | windows | android | rdp (IRIS_DRIVER_KIND).",
+    ),
+]
+RdpHostOpt = Annotated[
+    str | None,
+    typer.Option("--rdp-host", help="Remote Windows RDP host/IP for --driver rdp."),
+]
+RdpPortOpt = Annotated[
+    int | None,
+    typer.Option("--rdp-port", help="Remote Windows RDP port (default: 3389)."),
+]
+RdpUserOpt = Annotated[
+    str | None,
+    typer.Option("--rdp-user", help="Remote Windows RDP username for --driver rdp."),
+]
+RdpPasswordOpt = Annotated[
+    str | None,
+    typer.Option("--rdp-password", help="Remote Windows RDP password for --driver rdp."),
 ]
 AdbSerialOpt = Annotated[
     str | None,
@@ -86,6 +105,10 @@ def resolve_session_kwargs(
     driver_kind: DriverKind | None = None,
     adb_serial: str | None = None,
     adb_port: int | None = None,
+    rdp_host: str | None = None,
+    rdp_port: int | None = None,
+    rdp_username: str | None = None,
+    rdp_password: str | None = None,
     dry_run: bool = False,
     vision: str | None = None,
     cache_dir: Path | None = None,
@@ -98,6 +121,10 @@ def resolve_session_kwargs(
         driver_kind=driver_kind,
         adb_serial=adb_serial,
         adb_server_port=adb_port,
+        rdp_host=rdp_host,
+        rdp_port=rdp_port,
+        rdp_username=rdp_username,
+        rdp_password=rdp_password,
         grounder_kind=grounder_kind,
         dry_run=True if dry_run else None,
     )

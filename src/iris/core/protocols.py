@@ -12,6 +12,8 @@ from iris.core.types import (
     DisplayInfo,
     ExperienceRecord,
     GroundingResult,
+    MachineInfo,
+    MachineSnapshot,
     MouseButton,
     NormalizedPoint,
     PixelPoint,
@@ -222,4 +224,63 @@ class ConfirmationHook(Protocol):
         details: dict[str, Any],
     ) -> bool:
         """Return True to allow execution, or False to abort with `ActionDeniedError`."""
+        ...
+
+
+@runtime_checkable
+class MachineProvider(Protocol):
+    """Agentless control plane managing isolated VM or sandbox machine lifecycles."""
+
+    @property
+    def provider_name(self) -> str:
+        """Short identifier for this virtualization provider (e.g. 'hyperv', 'virtualbox')."""
+        ...
+
+    async def list_machines(self) -> list[MachineInfo]:
+        """List all managed virtual machines or sandboxes."""
+        ...
+
+    async def inspect(self, name: str) -> MachineInfo:
+        """Return current state, IP address, and snapshots for `name`."""
+        ...
+
+    async def start(
+        self,
+        name: str,
+        *,
+        wait_for_ip: bool = True,
+        timeout_s: float = 120.0,
+    ) -> MachineInfo:
+        """Power on `name` and optionally wait until an IPv4 address is reported."""
+        ...
+
+    async def stop(self, name: str, *, force: bool = False) -> None:
+        """Shut down `name` gracefully (or hard power-off when `force=True`)."""
+        ...
+
+    async def restart(
+        self,
+        name: str,
+        *,
+        force: bool = False,
+        wait_for_ip: bool = True,
+        timeout_s: float = 120.0,
+    ) -> MachineInfo:
+        """Reboot `name` and optionally wait until an IPv4 address is reachable."""
+        ...
+
+    async def get_ip(self, name: str, *, timeout_s: float = 60.0) -> str:
+        """Return an IPv4 address for running machine `name`, waiting up to `timeout_s`."""
+        ...
+
+    async def create_snapshot(self, name: str, snapshot_name: str) -> MachineSnapshot:
+        """Capture a named point-in-time checkpoint/snapshot of `name`."""
+        ...
+
+    async def restore_snapshot(self, name: str, snapshot_name: str) -> MachineInfo:
+        """Revert `name` to a previously captured `snapshot_name`."""
+        ...
+
+    async def delete_snapshot(self, name: str, snapshot_name: str) -> None:
+        """Remove `snapshot_name` from `name`."""
         ...

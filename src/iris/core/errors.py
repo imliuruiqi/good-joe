@@ -45,3 +45,7 @@ class ActionDeniedError(IrisError):
 
 class MaxStepsExceededError(IrisError):
     """Raised when `act()` reaches `max_steps` without finishing the task."""
+
+
+class MachineError(IrisError):
+    """Raised when a virtual machine or sandbox lifecycle operation fails."""

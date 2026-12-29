@@ -8,16 +8,19 @@
 src/iris/
 ├── core/               # Domain contracts (NO external driver/model side effects)
 │   ├── types.py        # Immutable Pydantic models + Screenshot (OpenCV resize_jpeg + _rgb_cache)
-│   ├── protocols.py    # 7 orthogonal Protocols: Driver, Grounder, ActionCache, ExperienceStore,
-│   │                   #   VisionProvider, Tracer, ConfirmationHook
+│   ├── protocols.py    # 8 orthogonal Protocols: Driver, MachineProvider, Grounder, ActionCache,
+│   │                   #   ExperienceStore, VisionProvider, Tracer, ConfirmationHook
 │   ├── config.py       # IrisConfig(BaseSettings) loading IRIS_* & .env
 │   ├── geometry.py     # [0.0, 1.0] normalized <-> pixel <-> Win32 absolute transforms
 │   └── errors.py       # IrisError hierarchy (FailSafeTriggeredError, HumanInterruptError, ...)
-├── drivers/            # OS & mobile execution backends
+├── drivers/            # OS, remote RDP & mobile execution backends
 │   ├── windows/        # WindowsDriver package: driver.py (DPI v2, SendInput, Unicode/paste, Esc),
 │   │                   #   capture.py (pure-ctypes DXGI ~17ms 4K + GDI mss), overlay.py, win32_types.py
+│   ├── rdp.py          # Agentless RDPDriver (simple-rdp: TLS+NLA, 1080p ~2ms, UTF-16LE Chinese)
 │   ├── android.py      # Zero-dep AndroidDriver over ADB (screencap, tap/swipe, ADBKeyboard)
 │   └── process.py      # App/window lifecycle: launch_app, focus_window, get_window_rect, is_process_running, close_process
+├── machines/           # Agentless isolated VM / sandbox lifecycle providers
+│   └── hyperv.py       # HyperVMachineProvider (start/stop/restart/snapshot/restore/diff-clone, no-UAC)
 ├── grounders/          # UI coordinate locators
 │   ├── molmo.py        # MolmoPointHttpGrounder client
 │   ├── openai_vision.py# OpenAIVisionGrounder (Holo1.5/2, UI-Venus, Qwen-VL, llama-server/Ollama)
@@ -40,10 +43,10 @@ src/iris/
 │                       #   `molmo_schemas.py`, `molmo_metrics.py`, `molmo_kernels.py`)
 ├── trace/              # Offline Trace Viewer (`local.py`, `annotate.py`, `viewer.py`, `markdown.py`,
 │                       #   `server.py`, compiled `_{report,index}_template.html`)
-├── mcp/                # Modular MCP tool groups (`batch.py`, `tools_{actions,vision,lifecycle}.py`)
-├── mcp_server.py       # MCP v2 (`MCPServer`) entry point exposing 20 native tools (stdio / http / sse)
+├── mcp/                # Modular MCP tool groups (`batch.py`, `tools_{actions,vision,lifecycle,machines}.py`)
+├── mcp_server.py       # MCP v2 (`MCPServer`) entry point exposing 26 native tools (stdio / http / sse)
 └── cli/                # Typer + Rich CLI (`app.py`, `_options.py`, `actions.py`, `vision.py`,
-                        #   `serving.py`, `trace.py`, `install_agent.py`, `_format.py`)
+                        #   `machines.py`, `serving.py`, `trace.py`, `install_agent.py`, `_format.py`)
 trace-ui/               # Dev-only Vite + TypeScript + Biome source compiled into single-file
                         #   `src/iris/trace/_{report,index}_template.html` (zero Python runtime deps)
 ```

@@ -17,10 +17,15 @@ from iris.cli._options import (
     GrounderUrlOpt,
     JsonOpt,
     MolmoUrlOpt,
+    RdpHostOpt,
+    RdpPasswordOpt,
+    RdpPortOpt,
+    RdpUserOpt,
     load_config,
     parse_extract_fields,
 )
 from iris.cli.actions import register_action_commands
+from iris.cli.machines import machine_app
 from iris.cli.serving import register_serving_commands
 from iris.cli.trace import trace_app
 from iris.cli.vision import register_vision_commands
@@ -37,6 +42,7 @@ app = typer.Typer(
     no_args_is_help=True,
 )
 app.add_typer(trace_app, name="trace")
+app.add_typer(machine_app, name="machine")
 register_action_commands(app)
 register_vision_commands(app)
 register_serving_commands(app)
@@ -49,13 +55,24 @@ def doctor(
     grounder_url: GrounderUrlOpt = None,
     driver: DriverOpt = None,
     adb_serial: AdbSerialOpt = None,
+    rdp_host: RdpHostOpt = None,
+    rdp_port: RdpPortOpt = None,
+    rdp_user: RdpUserOpt = None,
+    rdp_password: RdpPasswordOpt = None,
     json_output: JsonOpt = False,
 ) -> None:
-    """Check target driver display geometry (Windows/Android) and Grounder server connectivity."""
+    """Check target driver display geometry (Windows/Android/RDP) and Grounder connectivity."""
     with cli_guard(json_output=json_output):
-        cfg = load_config()
-        resolved_driver_kind = driver or cfg.driver_kind
-        resolved_serial = adb_serial if adb_serial is not None else cfg.adb_serial
+        cfg = load_config().with_overrides(
+            driver_kind=driver,
+            adb_serial=adb_serial,
+            rdp_host=rdp_host,
+            rdp_port=rdp_port,
+            rdp_username=rdp_user,
+            rdp_password=rdp_password,
+        )
+        resolved_driver_kind = cfg.driver_kind
+        resolved_serial = cfg.adb_serial
         resolved_kind = grounder_kind or cfg.grounder_kind
         resolved_url = (
             grounder_url
@@ -73,6 +90,7 @@ def doctor(
                 adb_serial=resolved_serial,
                 adb_path=cfg.adb_path,
                 adb_server_port=cfg.adb_server_port,
+                rdp=cfg.rdp,
             )
             display = drv.display_info()
             grounder = create_grounder(cfg, kind=resolved_kind, base_url=resolved_url)

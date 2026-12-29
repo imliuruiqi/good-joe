@@ -15,6 +15,7 @@ from dotenv import load_dotenv
 from mcp.server.mcpserver import MCPServer
 
 from iris.core.config import DriverKind, GrounderKind, IrisConfig, OpenAIGrounderPreset
+from iris.core.protocols import MachineProvider
 from iris.drivers import (
     close_process,
     focus_window,
@@ -25,9 +26,11 @@ from iris.drivers import (
 from iris.engine.factory import build_primitives
 from iris.engine.primitives import AsyncPrimitives
 from iris.grounders import create_grounder
+from iris.machines import HyperVMachineProvider
 from iris.mcp.batch import resolve_target_or_point as _resolve_target_or_point
 from iris.mcp.tools_actions import register_action_tools
 from iris.mcp.tools_lifecycle import register_lifecycle_tools
+from iris.mcp.tools_machines import register_machine_tools
 from iris.mcp.tools_vision import (
     build_dynamic_extract_schema as build_dynamic_extract_schema,
 )
@@ -60,10 +63,15 @@ __all__ = [
 def create_mcp_server(
     *,
     primitives: AsyncPrimitives | None = None,
+    machine_provider: MachineProvider | None = None,
     config: IrisConfig | None = None,
     driver_kind: DriverKind | None = None,
     adb_serial: str | None = None,
     adb_server_port: int | None = None,
+    rdp_host: str | None = None,
+    rdp_port: int | None = None,
+    rdp_username: str | None = None,
+    rdp_password: str | None = None,
     grounder_kind: GrounderKind | None = None,
     grounder_url: str | None = None,
     grounder_model: str | None = None,
@@ -87,6 +95,10 @@ def create_mcp_server(
             driver_kind=driver_kind,
             adb_serial=adb_serial,
             adb_server_port=adb_server_port,
+            rdp_host=rdp_host,
+            rdp_port=rdp_port,
+            rdp_username=rdp_username,
+            rdp_password=rdp_password,
             grounder_kind=grounder_kind,
             dry_run=True if dry_run else None,
         )
@@ -125,6 +137,14 @@ def create_mcp_server(
         _get_primitives,
         get_window_rect_fn=lambda title: get_window_rect(title),
     )
+    cached_provider: MachineProvider | None = machine_provider
+
+    def _get_machine_provider() -> MachineProvider:
+        nonlocal cached_provider
+        if cached_provider is None:
+            cached_provider = HyperVMachineProvider()
+        return cached_provider
+
     register_lifecycle_tools(
         server,
         launch_app_fn=lambda target, args: launch_app(target, args=args),
@@ -132,6 +152,7 @@ def create_mcp_server(
         close_process_fn=lambda name, force: close_process(name, force=force),
         focus_window_fn=lambda sub: focus_window(sub),
     )
+    register_machine_tools(server, _get_machine_provider)
     register_vision_tools(server, _get_primitives)
 
     return server

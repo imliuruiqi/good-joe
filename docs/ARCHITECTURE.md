@@ -1,6 +1,6 @@
 # Iris Architecture Guide
 
-Iris is designed as a **Local-First Visual Hand-Eye & Non-DOM QA Engine**: it separates high-level semantic planning from low-level visual coordinate grounding and OS/mobile execution through 7 orthogonal `typing.Protocol` interfaces.
+Iris is designed as a **Local-First Visual Hand-Eye & Non-DOM QA Engine**: it separates high-level semantic planning from low-level visual coordinate grounding, OS/mobile/RDP execution, and isolated VM lifecycle control through 8 orthogonal `typing.Protocol` interfaces.
 
 ---
 
@@ -29,16 +29,18 @@ flowchart TB
 
     subgraph Platform["Drivers & Observability"]
         Win["WindowsDriver (DXGI / GDI + SendInput + DPI v2)"]
+        Rdp["RDPDriver (Agentless TLS+NLA + UTF-16LE Unicode)"]
         And["AndroidDriver (ADB screencap + tap/swipe + ADBKeyboard)"]
+        Mach["MachineProvider (Hyper-V start/stop/snapshot/diff-clone)"]
         Proc["Process/Window Lifecycle (launch_app, focus_window, close_process)"]
         Trace["Tracer (Offline Material Design 3 HTML + Markdown Viewer)"]
     end
 
-    SDK --> Agent & Prims
+    SDK --> Agent & Prims & Mach
     CLI --> SDK
-    MCP --> Prims & Agent & Proc
+    MCP --> Prims & Agent & Proc & Mach
     Agent --> Prims & Mem & Vision & Exp
-    Prims --> Grounder & Win & And & Trace
+    Prims --> Grounder & Win & Rdp & And & Trace
     Grounder --> VCache
 ```
 
@@ -82,11 +84,12 @@ sequenceDiagram
 
 ---
 
-## 3. The 7 Orthogonal Protocols (`src/iris/core/protocols.py`)
+## 3. The 8 Orthogonal Protocols (`src/iris/core/protocols.py`)
 
 | Protocol | Responsibility | Built-in Implementations |
 |---|---|---|
-| `Driver` | Screen capture & input injection in `[0.0, 1.0]` space | `WindowsDriver` (DXGI/GDI), `AndroidDriver` (ADB) |
+| `Driver` | Screen capture & input injection in `[0.0, 1.0]` space | `WindowsDriver` (DXGI/GDI), `RDPDriver` (Agentless RDP), `AndroidDriver` (ADB) |
+| `MachineProvider` | Agentless VM/sandbox lifecycle (start/stop/restart/snapshot/restore) | `HyperVMachineProvider` (PowerShell/WMI, no-UAC Hyper-V Admins) |
 | `Grounder` | Natural-language target -> `NormalizedPoint` | `MolmoPointHttpGrounder`, `OpenAIVisionGrounder`, `ZoomInGrounder`, `CachingGrounder` |
 | `ActionCache` | Zero-model local visual coordinate cache | `VisualPatchCache` (OpenCV), `NoOpActionCache` |
 | `ExperienceStore` | High-level multi-step trajectory memory | `LocalExperienceStore` (JSONL EN+CJK), `NoOpExperienceStore` |

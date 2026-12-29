@@ -556,3 +556,30 @@ class TraceEvent(BaseModel):
     error: str | None = None
     prompt_context: dict[str, Any] = Field(default_factory=dict)
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+MachineState = Literal["running", "off", "saved", "paused", "starting", "stopping", "unknown"]
+
+
+class MachineSnapshot(BaseModel):
+    """Metadata describing a point-in-time VM or sandbox checkpoint/snapshot."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    machine_name: str
+    created_at: str | None = None
+
+
+class MachineInfo(BaseModel):
+    """Metadata and runtime status of a managed virtual machine or sandbox."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    provider: str
+    state: MachineState = "unknown"
+    ip_address: str | None = None
+    cpu_count: int | None = Field(default=None, ge=1)
+    memory_mb: int | None = Field(default=None, ge=1)
+    snapshots: tuple[str, ...] = ()

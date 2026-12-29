@@ -103,6 +103,15 @@ wheels = [
 ]
 
 [[package]]
+name = "asn1crypto"
+version = "1.5.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/de/cf/d547feed25b5244fcb9392e288ff9fdc3280b10260362fc45d37a798a6ee/asn1crypto-1.5.1.tar.gz", hash = "sha256:13ae38502be632115abf8a24cbe5f4da52e3b5231990aff31123c805306ccb9c", size = 121080, upload-time = "2022-03-15T14:46:52.889Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c9/7f/09065fd9e27da0eda08b4d6897f1c13535066174cc023af248fc2a8d5e5a/asn1crypto-1.5.1-py2.py3-none-any.whl", hash = "sha256:db4e40728b728508912cbb3d44f19ce188f218e9eba635821bb4b68564f8fd67", size = 105045, upload-time = "2022-03-15T14:46:51.055Z" },
+]
+
+[[package]]
 name = "ast-serialize"
 version = "0.13.1"
 source = { registry = "https://pypi.org/simple" }
@@ -1033,6 +1042,9 @@ molmo-local = [
     { name = "transformers" },
     { name = "uvicorn" },
 ]
+rdp = [
+    { name = "simple-rdp" },
+]
 
 [package.dev-dependencies]
 dev = [
@@ -1060,6 +1072,7 @@ requires-dist = [
     { name = "pydantic-ai", specifier = ">=0.1.0" },
     { name = "pydantic-settings", specifier = ">=2.7.0" },
     { name = "python-dotenv", specifier = ">=1.0.0" },
+    { name = "simple-rdp", marker = "extra == 'rdp'", specifier = ">=0.8.10" },
     { name = "torch", marker = "(sys_platform == 'linux' or sys_platform == 'win32') and extra == 'molmo-local'", specifier = ">=2.7.0", index = "https://download.pytorch.org/whl/cu128" },
     { name = "torch", marker = "sys_platform != 'linux' and sys_platform != 'win32' and extra == 'molmo-local'", specifier = ">=2.7.0" },
     { name = "torchvision", marker = "(sys_platform == 'linux' or sys_platform == 'win32') and extra == 'molmo-local'", specifier = ">=0.22.0", index = "https://download.pytorch.org/whl/cu128" },
@@ -1068,7 +1081,7 @@ requires-dist = [
     { name = "typer", specifier = ">=0.15.0" },
     { name = "uvicorn", marker = "extra == 'molmo-local'", specifier = ">=0.34.0" },
 ]
-provides-extras = ["molmo-local"]
+provides-extras = ["rdp", "molmo-local"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -2580,6 +2593,19 @@ wheels = [
 ]
 
 [[package]]
+name = "pyspnego"
+version = "0.13.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "cryptography" },
+    { name = "sspilib", marker = "sys_platform == 'win32'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/3c/4c/c4ff977e02029edc19632674b83a0ca34309984a32cb105f3e85847e0dad/pyspnego-0.13.0.tar.gz", hash = "sha256:3ceefba404f1e861d0bc5b1c4ab650a02d05c74fddcdc260d424eabf2e351ffa", size = 243521, upload-time = "2026-12-02T22:16:38.634Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/46/0f/e56ff79456fbc447e97afb9dd4ba84181162e044008546cfca31cc4bd899/pyspnego-0.13.0-py3-none-any.whl", hash = "sha256:4a07cc2ad81db26518ba9e0103afd2564a99be51e3bf1b546d3a8095506fc53b", size = 133692, upload-time = "2026-12-02T22:16:37.397Z" },
+]
+
+[[package]]
 name = "pytest"
 version = "9.2.0"
 source = { registry = "https://pypi.org/simple" }
@@ -3043,6 +3069,36 @@ wheels = [
 ]
 
 [[package]]
+name = "simple-rdp"
+version = "0.8.10"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "asn1crypto" },
+    { name = "pillow" },
+    { name = "pyasn1" },
+    { name = "pyspnego" },
+    { name = "python-dotenv" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/5a/7a/7fe2848196f27d27f685b3f070ee97421f684481551d9c82ab850a384d85/simple_rdp-0.8.10.tar.gz", hash = "sha256:d349f9edc98af127095dc4262d9f7ebaee1f50391d9c6ee47be2ff0130593120", size = 685473, upload-time = "2026-11-04T21:52:47.464Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/66/9b/73b766ee5a393edd591242258ac79aaa2947f6d82ed0927083b4c7067f65/simple_rdp-0.8.10-cp312-cp312-macosx_10_12_x86_64.whl", hash = "sha256:922f611b833591c62ab99a5c49802702a46dcf1d0a2da771947e39386eaf0d1d", size = 270817, upload-time = "2026-11-04T21:52:23.76Z" },
+    { url = "https://files.pythonhosted.org/packages/47/b6/9d9409990c8463faa2925d75f7723b4da645e03a6f664d83151adc9a3e09/simple_rdp-0.8.10-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:8a2dab110e47045d007ccebd4a312c7d529e55d2fffb48a98c20cd69999798fe", size = 262507, upload-time = "2026-11-04T21:52:25.478Z" },
+    { url = "https://files.pythonhosted.org/packages/39/d1/0ac63a00d689770e5e07f03432b4a45e9576cfe137cd491464c674a4467a/simple_rdp-0.8.10-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:6d3258bf1995a92bbc0ee8e8cb27d623a44329f5374c22638514457b7f9c2e94", size = 276911, upload-time = "2026-11-04T21:52:26.991Z" },
+    { url = "https://files.pythonhosted.org/packages/3a/d2/0852e7c2a786a5d1104d818f8bcf15c0d074d32742f27287061bfa28446c/simple_rdp-0.8.10-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:96837384c5117e1067fe9527453758bc83745d5496e41b50ea8662690111a699", size = 276068, upload-time = "2026-11-04T21:52:28.623Z" },
+    { url = "https://files.pythonhosted.org/packages/e1/02/9f3a63da58a28bf2688504437a535a526e66b6856c166d155a9f9004a5c8/simple_rdp-0.8.10-cp312-cp312-win_amd64.whl", hash = "sha256:42ba6724216d7b61211a4d8675ad7f658e72c9a41ebc3abb232f275805816f3b", size = 172212, upload-time = "2026-11-04T21:52:30.06Z" },
+    { url = "https://files.pythonhosted.org/packages/c0/4e/628ffeb8a7e936c22b8da742783e9cf4c7e690aa510c3ab1432cf8d2180c/simple_rdp-0.8.10-cp313-cp313-macosx_10_12_x86_64.whl", hash = "sha256:8fcd9556b3f12218fc483981ad065ff315d5df74eb5ffca72228d1e127877b8d", size = 270779, upload-time = "2026-11-04T21:52:31.472Z" },
+    { url = "https://files.pythonhosted.org/packages/c2/fd/e6414840cdba97da0fa7dbec09b887071dd07f3918e873f985eeca2cd16a/simple_rdp-0.8.10-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:ceee6a9f472ac557ccb53c28cb89d8d1e88b7ebe4d9e2104bb2bc46facea5d3a", size = 262317, upload-time = "2026-11-04T21:52:32.937Z" },
+    { url = "https://files.pythonhosted.org/packages/08/dd/432be42dedf66463b2a7d1df8098297b75882878bb469c7e30edfc5dac3e/simple_rdp-0.8.10-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:d869130113c11015888587d49a4120b5c56000e3181c34cb860da5c0ad18f737", size = 276614, upload-time = "2026-11-04T21:52:34.421Z" },
+    { url = "https://files.pythonhosted.org/packages/0f/a5/1e2da1ef62de154bb68cbc2c90f84f574cdd93f7b2f099d4952ca340ddbb/simple_rdp-0.8.10-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:f19f8f339fcd08b27f10262f4cb591dc8a57b8dac1235c130010f71fdfe366b0", size = 275796, upload-time = "2026-11-04T21:52:36.096Z" },
+    { url = "https://files.pythonhosted.org/packages/71/7d/75a03b92b501f8d450213cf91b27214dfd1d4d044706a2054bc9e3a6949e/simple_rdp-0.8.10-cp313-cp313-win_amd64.whl", hash = "sha256:dcba1e65215a5c373b0ded0ea38b61c51af2836a76b7dac76389cd7095ed74e2", size = 172160, upload-time = "2026-11-04T21:52:37.727Z" },
+    { url = "https://files.pythonhosted.org/packages/79/2d/7420eb9310dbf5319f73621b76e42a9bc68e29063ac7b51ff21ac34e961b/simple_rdp-0.8.10-cp314-cp314-macosx_10_12_x86_64.whl", hash = "sha256:2ab22d9e6011a90a19c18a645da23bbefd86138297d1d515709bdb7d55ba324b", size = 271010, upload-time = "2026-11-04T21:52:39.271Z" },
+    { url = "https://files.pythonhosted.org/packages/37/90/8e538cb3bf0da054bdeb45ff37c1eba9f427c72da79dc97cf74a0d047f6e/simple_rdp-0.8.10-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:cd28aca5e358aa94a4ebd2b9d8ccebedfba4003937c3accbb237c2f93fe6dd4c", size = 262463, upload-time = "2026-11-04T21:52:41.164Z" },
+    { url = "https://files.pythonhosted.org/packages/31/27/fa3e21b6b3efe55e20c1669b05f196033d6458f49464e35a7948cb2dad77/simple_rdp-0.8.10-cp314-cp314-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:83879ba87e911a1a34a8f4a8493336f3bb1f982a82fa96921b3f28af89fddf76", size = 277034, upload-time = "2026-11-04T21:52:43.026Z" },
+    { url = "https://files.pythonhosted.org/packages/b5/b3/8a0f282cd96c82f172116dfde4d8d07f092c34f6aa98e36b174cbb542983/simple_rdp-0.8.10-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:13688f8ebe8e0630427271119c42ce16e7152bc70f8ce869d34b101ba157735c", size = 276323, upload-time = "2026-11-04T21:52:44.483Z" },
+    { url = "https://files.pythonhosted.org/packages/44/49/fac6001138cda02f151134e358344beb1891f92182d95574ff450d672685/simple_rdp-0.8.10-cp314-cp314-win_amd64.whl", hash = "sha256:638b7a8c7028b413e89014a5afb69db19c53e2017e63db5957bc087f145dc633", size = 172135, upload-time = "2026-11-04T21:52:45.911Z" },
+]
+
+[[package]]
 name = "sniffio"
 version = "1.3.1"
 source = { registry = "https://pypi.org/simple" }
@@ -3062,6 +3118,23 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/e5/74/65d52700401033bd2a0f230f92d909c66e08057a8adbe910acf5ad77bce0/sse_starlette-4.0.1.tar.gz", hash = "sha256:9c17694696fc98f91a5bf2b358c9e2d6c9269e44ad452f4f8feb5c124dcc9e38", size = 58971, upload-time = "2026-12-15T19:35:03.417Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/35/a0/be6debe162562af0b4cfbe5eaf75b153bd506d10bb7027ee5f559718b5aa/sse_starlette-4.0.1-py3-none-any.whl", hash = "sha256:6541e721b83e15231fff916d9880249e60a857076ef4366e0006b379584074c5", size = 23372, upload-time = "2026-12-15T19:35:02.269Z" },
+]
+
+[[package]]
+name = "sspilib"
+version = "0.6.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/0d/70/946df678028019b3bbdd6e4fa1fb46f7ccdf46fab1b807813e79aff30e84/sspilib-0.6.0.tar.gz", hash = "sha256:b4d4e3402230f14cd93999f3953619163075bcaca3e13dcf2ab5942c269627f4", size = 59976, upload-time = "2026-08-24T06:44:15.771Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/6b/89/d54087115dd1bdeafaaaee610defdcb940ebc241e1e2e7c52ec323e077bc/sspilib-0.6.0-cp311-abi3-win32.whl", hash = "sha256:70223bdfefde9656c48dd17bb58fd0fb7e879e5b08ab028267d585206f393886", size = 473115, upload-time = "2026-08-24T06:43:47.914Z" },
+    { url = "https://files.pythonhosted.org/packages/4f/07/2519c128aad9c4062aa46bb8d584e01f8154d119e0a09191258da5935788/sspilib-0.6.0-cp311-abi3-win_amd64.whl", hash = "sha256:b841fabe630101d9e2be6ba56407a2a539087ee85d6ca1477748c21135c9f636", size = 557383, upload-time = "2026-08-24T06:43:49.079Z" },
+    { url = "https://files.pythonhosted.org/packages/03/e5/a0aacae71a731a7575e2412b43549214b3fae898a8358a3d63b7c805aa42/sspilib-0.6.0-cp311-abi3-win_arm64.whl", hash = "sha256:9073afb8f30dc0e7f3a40b39fef0fc29e4bda6a3d4e77936f3c496cedc4beade", size = 484383, upload-time = "2026-08-24T06:43:50.291Z" },
+    { url = "https://files.pythonhosted.org/packages/f6/1d/679cee04cca4244d2a829686df201662618c2e87c6a19390861b04ffd9ee/sspilib-0.6.0-cp314-cp314t-win32.whl", hash = "sha256:0482631c67a57d8710ecbba3bbe49a9fb60e153dfcfee6d1f9b8a8ff6e419548", size = 592349, upload-time = "2026-08-24T06:43:59.426Z" },
+    { url = "https://files.pythonhosted.org/packages/82/bc/77c0ec2fee5d94446d245b2ce1dba2f6f2dcfecef20be8d362d2b9bc6a5f/sspilib-0.6.0-cp314-cp314t-win_amd64.whl", hash = "sha256:5937dbe41c34cbbfabbafb84238a06aa8912210cae8a4b909fa20f965868cc89", size = 713678, upload-time = "2026-08-24T06:44:00.795Z" },
+    { url = "https://files.pythonhosted.org/packages/fc/12/afd3c28e75a863aa2f29b40887570ebc91b12407818f2812d366b7fce1c2/sspilib-0.6.0-cp314-cp314t-win_arm64.whl", hash = "sha256:7ea194eeb68d8848fde7125a7ac67fbd4a9052442b7ce69ce6c0c8115227ec67", size = 558596, upload-time = "2026-08-24T06:44:02.428Z" },
+    { url = "https://files.pythonhosted.org/packages/89/b2/68ae0e965f0d4ad6cab30291adb490d73a5a898735452b3c99158d98bfbb/sspilib-0.6.0-cp315-cp315t-win32.whl", hash = "sha256:03335e14f8563e350506b47a15887a99f08102a80cfb6bd715ad83ab1c2c89ae", size = 589548, upload-time = "2026-08-24T06:44:11.251Z" },
+    { url = "https://files.pythonhosted.org/packages/d0/4f/1d3c64284faf9fa9b7d5ec2b4b9152cbcd59d0bf260883bd485be5d58551/sspilib-0.6.0-cp315-cp315t-win_amd64.whl", hash = "sha256:071e4e2a617a39a33e31de2c1f313427533879acabe475fedea31f129f7970bb", size = 707549, upload-time = "2026-08-24T06:44:12.826Z" },
+    { url = "https://files.pythonhosted.org/packages/82/9d/26db0d0998bf4b20bc14809e30c20845b9ef34eb6114e9fe39541c7ee0a8/sspilib-0.6.0-cp315-cp315t-win_arm64.whl", hash = "sha256:97bb2e9d4d916d4d6f566888a81997bb3ab0e05ac41549fa0fbebabac66de0e8", size = 555718, upload-time = "2026-08-24T06:44:14.359Z" },
 ]
 
 [[package]]
