@@ -18,6 +18,7 @@ from iris.machines.hyperv import (
     map_hyperv_state,
     parse_vm_records,
 )
+from iris.machines.pool import MachineLease, MachinePool
 from iris.machines.unattend import build_single_file_iso, generate_autounattend_xml
 from iris.machines.virtualbox import (
     VirtualBoxMachineProvider,
@@ -81,6 +82,8 @@ def create_machine_provider(kind: MachineProviderKind = "auto") -> MachineProvid
 __all__ = [
     "HyperVMachineProvider",
     "HyperVPermissionStatus",
+    "MachineLease",
+    "MachinePool",
     "MachineProvider",
     "MachineProviderKind",
     "VirtualBoxMachineProvider",

@@ -119,6 +119,8 @@ from iris.grounders import (
 from iris.machines import (
     HyperVMachineProvider,
     HyperVPermissionStatus,
+    MachineLease,
+    MachinePool,
     MachineProviderKind,
     VirtualBoxMachineProvider,
     VirtualBoxPermissionStatus,
@@ -174,6 +176,8 @@ __all__ = [
     "LocalMolmoGrounder",
     "MachineError",
     "MachineInfo",
+    "MachineLease",
+    "MachinePool",
     "MachineProvider",
     "MachineProviderKind",
     "MachineSnapshot",

@@ -25,6 +25,7 @@ src/iris/
 ├── machines/           # Agentless isolated VM / sandbox lifecycle providers
 │   ├── hyperv.py       # HyperVMachineProvider (Win Pro/Ent: start/stop/snapshot/restore/diff-clone/init-windows)
 │   ├── virtualbox.py   # VirtualBoxMachineProvider (Win Home/macOS/Linux via VBoxManage + linked clones)
+│   ├── pool.py         # MachinePool & MachineLease (concurrent exclusive leases + auto snapshot reset)
 │   └── unattend.py     # Zero-dep ISO9660+Joliet builder & Windows Autounattend.xml generator
 ├── grounders/          # UI coordinate locators
 │   ├── molmo.py        # MolmoPointHttpGrounder client

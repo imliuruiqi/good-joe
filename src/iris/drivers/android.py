@@ -20,6 +20,7 @@ from iris.core.types import DisplayInfo, MouseButton, NormalizedPoint, PixelPoin
 
 _WM_SIZE_RE = re.compile(r"(Physical|Override)\s+size:\s*(\d+)x(\d+)", re.IGNORECASE)
 _WM_DENSITY_RE = re.compile(r"(Physical|Override)\s+density:\s*(\d+)", re.IGNORECASE)
+_TCP_SERIAL_RE = re.compile(r"^[A-Za-z0-9._-]+:\d{1,5}$")
 _SHELL_SPECIAL_CHARS = set('&|;<>()$`\\"\'*?[]~#!{}')
 
 _ANDROID_KEYCODES: dict[str, str] = {
@@ -208,6 +209,46 @@ def list_adb_devices(
     return parse_adb_devices(proc.stdout)
 
 
+def is_adb_tcp_serial(serial: str) -> bool:
+    """Return True when `serial` is a remote TCP endpoint like `192.168.1.50:5555`."""
+    return bool(_TCP_SERIAL_RE.match(serial.strip()))
+
+
+def adb_connect(
+    endpoint: str,
+    *,
+    adb_path: str = "adb",
+    server_port: int | None = None,
+    timeout_s: float = 10.0,
+) -> str:
+    """Connect ADB to a remote TCP Android endpoint (e.g. redroid, Cuttlefish, STF, Sonic)."""
+    resolved = shutil.which(adb_path) or adb_path
+    cmd = [resolved]
+    if server_port is not None:
+        cmd.extend(["-P", str(server_port)])
+    cmd.extend(["connect", endpoint])
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout_s,
+            check=False,
+        )
+    except FileNotFoundError as exc:
+        raise DriverError(f"ADB executable {adb_path!r} not found.") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise DriverError(f"Timed out running `adb connect {endpoint}`.") from exc
+
+    combined = (proc.stdout + "\n" + proc.stderr).strip()
+    lower = combined.lower()
+    if proc.returncode != 0 or ("unable to connect" in lower or "cannot connect" in lower):
+        raise DriverError(f"`adb connect {endpoint}` failed: {combined}")
+    return combined
+
+
 class AndroidDriver:
     """Pure-vision Android automation driver using Android Debug Bridge (`adb`).
 
@@ -230,6 +271,7 @@ class AndroidDriver:
         config: DriverConfig | None = None,
         command_timeout_s: float = 15.0,
         long_press_ms: int = 600,
+        auto_connect_tcp: bool = True,
     ) -> None:
         self._adb_path = shutil.which(adb_path) or adb_path
         self._serial = serial
@@ -237,14 +279,24 @@ class AndroidDriver:
         self._config = config or DriverConfig()
         self._command_timeout_s = command_timeout_s
         self._long_press_ms = long_press_ms
+        self._auto_connect_tcp = auto_connect_tcp
+        self._tcp_connected = False
         self._cached_display: DisplayInfo | None = None
         self._last_touch = PixelPoint(x=0, y=0)
 
     @property
     def serial(self) -> str:
-        """Return the active device serial, auto-selecting if a single device is online."""
+        """Return the active device serial, auto-connecting remote TCP endpoints when needed."""
         if self._serial is None:
             self._serial = self._resolve_default_serial()
+        elif self._auto_connect_tcp and not self._tcp_connected and is_adb_tcp_serial(self._serial):
+            adb_connect(
+                self._serial,
+                adb_path=self._adb_path,
+                server_port=self._server_port,
+                timeout_s=min(10.0, self._command_timeout_s),
+            )
+            self._tcp_connected = True
         return self._serial
 
     def _resolve_default_serial(self) -> str:

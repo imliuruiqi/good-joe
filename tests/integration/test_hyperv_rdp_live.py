@@ -71,3 +71,33 @@ async def test_hyperv_and_agentless_rdp_end_to_end() -> None:
     if snapshot_name in info.snapshots:
         restored = await provider.restore_snapshot(vm_name, snapshot_name)
         assert restored.name == vm_name
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_machine_pool_live_acquire_and_reset() -> None:
+    from iris.machines import MachinePool
+
+    vm_name = os.environ.get("IRIS_TEST_HYPERV_VM", "iris-win11-poc")
+    username = os.environ.get("IRIS_TEST_RDP_USER", "iris")
+    password = os.environ.get("IRIS_TEST_RDP_PASSWORD", "IrisTest2026!")
+    snapshot_name = os.environ.get("IRIS_TEST_HYPERV_SNAPSHOT", "clean-base")
+
+    provider = HyperVMachineProvider()
+    perm = await provider.check_permissions()
+    if not perm.ready:
+        pytest.skip(f"Hyper-V not ready: {perm.hint}")
+    if not any(v.name == vm_name for v in await provider.list_machines()):
+        pytest.skip(f"Hyper-V VM {vm_name!r} not found.")
+
+    pool = MachinePool(
+        provider,
+        machines=[vm_name],
+        rdp_username=username,
+        rdp_password=password,
+        reset_snapshot=snapshot_name,
+    )
+    async with pool, pool.acquire() as lease:
+        shot = await lease.driver.screenshot()
+        assert shot.width == 1920 and shot.height == 1080
+        assert lease.machine.ip_address is not None
