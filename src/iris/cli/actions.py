@@ -19,7 +19,12 @@ from iris.cli._options import (
     GrounderPresetOpt,
     GrounderUrlOpt,
     JsonOpt,
+    MachineOpt,
     MolmoUrlOpt,
+    RdpHostOpt,
+    RdpPasswordOpt,
+    RdpPortOpt,
+    RdpUserOpt,
     TraceDirOpt,
     resolve_session_kwargs,
 )
@@ -38,6 +43,11 @@ def register_action_commands(app: typer.Typer) -> None:
         driver: DriverOpt = None,
         adb_serial: AdbSerialOpt = None,
         adb_port: AdbPortOpt = None,
+        machine: MachineOpt = None,
+        rdp_host: RdpHostOpt = None,
+        rdp_port: RdpPortOpt = None,
+        rdp_user: RdpUserOpt = None,
+        rdp_password: RdpPasswordOpt = None,
         json_output: JsonOpt = False,
     ) -> None:
         """Capture the active display screenshot to a PNG file."""
@@ -45,7 +55,14 @@ def register_action_commands(app: typer.Typer) -> None:
             with (
                 Iris(
                     **resolve_session_kwargs(
-                        driver_kind=driver, adb_serial=adb_serial, adb_port=adb_port
+                        driver_kind=driver,
+                        adb_serial=adb_serial,
+                        adb_port=adb_port,
+                        machine=machine,
+                        rdp_host=rdp_host,
+                        rdp_port=rdp_port,
+                        rdp_username=rdp_user,
+                        rdp_password=rdp_password,
                     )
                 ) as client,
                 live_status("Capturing screenshot...", json_output=json_output),
@@ -73,6 +90,11 @@ def register_action_commands(app: typer.Typer) -> None:
         grounder_preset: GrounderPresetOpt = None,
         driver: DriverOpt = None,
         adb_serial: AdbSerialOpt = None,
+        machine: MachineOpt = None,
+        rdp_host: RdpHostOpt = None,
+        rdp_port: RdpPortOpt = None,
+        rdp_user: RdpUserOpt = None,
+        rdp_password: RdpPasswordOpt = None,
         cache_dir: CacheDirOpt = None,
         trace_dir: TraceDirOpt = None,
         json_output: JsonOpt = False,
@@ -89,6 +111,11 @@ def register_action_commands(app: typer.Typer) -> None:
                         grounder_preset=grounder_preset,
                         driver_kind=driver,
                         adb_serial=adb_serial,
+                        machine=machine,
+                        rdp_host=rdp_host,
+                        rdp_port=rdp_port,
+                        rdp_username=rdp_user,
+                        rdp_password=rdp_password,
                         cache_dir=cache_dir,
                         trace_dir=trace_dir,
                         use_grounder=True,
@@ -133,6 +160,11 @@ def register_action_commands(app: typer.Typer) -> None:
         driver: DriverOpt = None,
         adb_serial: AdbSerialOpt = None,
         adb_port: AdbPortOpt = None,
+        machine: MachineOpt = None,
+        rdp_host: RdpHostOpt = None,
+        rdp_port: RdpPortOpt = None,
+        rdp_user: RdpUserOpt = None,
+        rdp_password: RdpPasswordOpt = None,
         cache_dir: CacheDirOpt = None,
         trace_dir: TraceDirOpt = None,
         json_output: JsonOpt = False,
@@ -147,6 +179,11 @@ def register_action_commands(app: typer.Typer) -> None:
                     driver_kind=driver,
                     adb_serial=adb_serial,
                     adb_port=adb_port,
+                    machine=machine,
+                    rdp_host=rdp_host,
+                    rdp_port=rdp_port,
+                    rdp_username=rdp_user,
+                    rdp_password=rdp_password,
                     dry_run=dry_run,
                     cache_dir=cache_dir,
                     trace_dir=trace_dir,
@@ -190,6 +227,11 @@ def register_action_commands(app: typer.Typer) -> None:
         driver: DriverOpt = None,
         adb_serial: AdbSerialOpt = None,
         adb_port: AdbPortOpt = None,
+        machine: MachineOpt = None,
+        rdp_host: RdpHostOpt = None,
+        rdp_port: RdpPortOpt = None,
+        rdp_user: RdpUserOpt = None,
+        rdp_password: RdpPasswordOpt = None,
         cache_dir: CacheDirOpt = None,
         json_output: JsonOpt = False,
     ) -> None:
@@ -203,6 +245,11 @@ def register_action_commands(app: typer.Typer) -> None:
                     driver_kind=driver,
                     adb_serial=adb_serial,
                     adb_port=adb_port,
+                    machine=machine,
+                    rdp_host=rdp_host,
+                    rdp_port=rdp_port,
+                    rdp_username=rdp_user,
+                    rdp_password=rdp_password,
                     dry_run=dry_run,
                     cache_dir=cache_dir,
                     use_grounder=target is not None,
@@ -222,13 +269,26 @@ def register_action_commands(app: typer.Typer) -> None:
         driver: DriverOpt = None,
         adb_serial: AdbSerialOpt = None,
         adb_port: AdbPortOpt = None,
+        machine: MachineOpt = None,
+        rdp_host: RdpHostOpt = None,
+        rdp_port: RdpPortOpt = None,
+        rdp_user: RdpUserOpt = None,
+        rdp_password: RdpPasswordOpt = None,
         json_output: JsonOpt = False,
     ) -> None:
         """Press a key or key chord."""
         with cli_guard(json_output=json_output):
             with Iris(
                 **resolve_session_kwargs(
-                    driver_kind=driver, adb_serial=adb_serial, adb_port=adb_port, dry_run=dry_run
+                    driver_kind=driver,
+                    adb_serial=adb_serial,
+                    adb_port=adb_port,
+                    machine=machine,
+                    rdp_host=rdp_host,
+                    rdp_port=rdp_port,
+                    rdp_username=rdp_user,
+                    rdp_password=rdp_password,
+                    dry_run=dry_run,
                 )
             ) as client:
                 res = client.press(keys)
@@ -249,6 +309,11 @@ def register_action_commands(app: typer.Typer) -> None:
         driver: DriverOpt = None,
         adb_serial: AdbSerialOpt = None,
         adb_port: AdbPortOpt = None,
+        machine: MachineOpt = None,
+        rdp_host: RdpHostOpt = None,
+        rdp_port: RdpPortOpt = None,
+        rdp_user: RdpUserOpt = None,
+        rdp_password: RdpPasswordOpt = None,
         json_output: JsonOpt = False,
     ) -> None:
         """Scroll vertically or horizontally."""
@@ -261,6 +326,11 @@ def register_action_commands(app: typer.Typer) -> None:
                     driver_kind=driver,
                     adb_serial=adb_serial,
                     adb_port=adb_port,
+                    machine=machine,
+                    rdp_host=rdp_host,
+                    rdp_port=rdp_port,
+                    rdp_username=rdp_user,
+                    rdp_password=rdp_password,
                     dry_run=dry_run,
                     use_grounder=target is not None,
                 )

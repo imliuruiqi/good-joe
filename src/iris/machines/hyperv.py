@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict
 
 from iris.core.errors import MachineError
 from iris.core.types import DisplayInfo, MachineInfo, MachineSnapshot, MachineState, Screenshot
+from iris.machines.unattend import build_single_file_iso, generate_autounattend_xml
 
 _HYPERV_STATE_MAP: dict[str, MachineState] = {
     "2": "running",
@@ -502,3 +503,114 @@ class HyperVMachineProvider:
                 is_primary=True,
             ),
         )
+
+    async def _wait_for_guest_ready(
+        self,
+        name: str,
+        *,
+        username: str,
+        password: str,
+        timeout_s: float,
+    ) -> None:
+        deadline = time.monotonic() + max(10.0, timeout_s)
+        while time.monotonic() < deadline:
+            try:
+                out = await self.run_guest_command(
+                    name,
+                    "if (Test-Path 'C:\\iris_ready.txt') { 'READY' } else { 'PENDING' }",
+                    username=username,
+                    password=password,
+                    timeout_s=15.0,
+                )
+                if "READY" in out:
+                    return
+            except MachineError:
+                pass
+            await asyncio.sleep(10.0)
+        raise MachineError(
+            f"Timed out after {timeout_s:.0f}s waiting for unattended Windows setup on {name!r}."
+        )
+
+    async def init_windows_vm(
+        self,
+        name: str,
+        *,
+        windows_iso: Path | str,
+        dest_dir: Path | str,
+        password: str,
+        username: str = "iris",
+        memory_mb: int = 6144,
+        cpu_count: int = 4,
+        disk_size_gb: int = 64,
+        switch_name: str = "Default Switch",
+        snapshot_name: str | None = "clean-base",
+        locale: str = "en-US",
+        timezone: str = "China Standard Time",
+        image_index: int = 1,
+        wait_ready: bool = True,
+        ready_timeout_s: float = 1800.0,
+    ) -> MachineInfo:
+        """Provision a fresh Gen2 Windows VM unattended from ISO, enable RDP, and snapshot."""
+        iso_path, target_dir = await asyncio.to_thread(
+            lambda: (Path(windows_iso).resolve(), Path(dest_dir).resolve())
+        )
+        if not await asyncio.to_thread(iso_path.exists):
+            raise MachineError(f"Windows ISO not found: {iso_path}")
+
+        vm_dir = target_dir / name
+        vhdx_path = vm_dir / f"{name}.vhdx"
+        unattend_iso = vm_dir / "unattend.iso"
+        xml = generate_autounattend_xml(
+            username=username,
+            password=password,
+            computer_name=name[:15].upper().replace("_", "-"),
+            locale=locale,
+            timezone=timezone,
+            image_index=image_index,
+        )
+        await asyncio.to_thread(
+            build_single_file_iso,
+            "Autounattend.xml",
+            xml.encode("utf-8"),
+            unattend_iso,
+        )
+
+        q_name = escape_ps_single_quoted(name)
+        q_dest = escape_ps_single_quoted(str(target_dir))
+        q_vhdx = escape_ps_single_quoted(str(vhdx_path))
+        q_iso = escape_ps_single_quoted(str(iso_path))
+        q_unattend = escape_ps_single_quoted(str(unattend_iso))
+        q_switch = escape_ps_single_quoted(switch_name)
+
+        setup_script = (
+            f"New-VHD -Path '{q_vhdx}' -SizeBytes {disk_size_gb}GB -Dynamic "
+            "-ErrorAction Stop | Out-Null; "
+            f"New-VM -Name '{q_name}' -Path '{q_dest}' -MemoryStartupBytes {memory_mb}MB "
+            f"-VHDPath '{q_vhdx}' -Generation 2 -SwitchName '{q_switch}' "
+            "-ErrorAction Stop | Out-Null; "
+            f"Set-VM -Name '{q_name}' -ProcessorCount {cpu_count} "
+            "-AutomaticCheckpointsEnabled $false; "
+            f"Set-VMFirmware -VMName '{q_name}' -EnableSecureBoot Off; "
+            f"$dvd1 = Add-VMDvdDrive -VMName '{q_name}' -Path '{q_iso}' -Passthru; "
+            f"Add-VMDvdDrive -VMName '{q_name}' -Path '{q_unattend}' | Out-Null; "
+            f"Set-VMFirmware -VMName '{q_name}' -FirstBootDevice $dvd1; "
+            f"Start-VM -Name '{q_name}' -ErrorAction Stop; "
+            "$ns = 'root\\virtualization\\v2'; "
+            "$vmCim = Get-CimInstance -Namespace $ns -ClassName Msvm_ComputerSystem "
+            f"-Filter \"ElementName='{q_name}'\"; "
+            "$kbd = Get-CimAssociatedInstance -InputObject $vmCim "
+            "-ResultClassName Msvm_Keyboard | Select-Object -First 1; "
+            "if ($kbd) { for ($i=0; $i -lt 12; $i++) { Start-Sleep -Milliseconds 500; "
+            "Invoke-CimMethod -InputObject $kbd -MethodName TypeKey "
+            "-Arguments @{ keyCode = [uint32]0x20 } | Out-Null } }"
+        )
+        await self._run_ps(setup_script, timeout_s=120.0)
+
+        if wait_ready:
+            await self._wait_for_guest_ready(
+                name, username=username, password=password, timeout_s=ready_timeout_s
+            )
+            await self._run_ps(f"Get-VMDvdDrive -VMName '{q_name}' | Set-VMDvdDrive -Path $null")
+            if snapshot_name:
+                await self.create_snapshot(name, snapshot_name)
+        return await self.inspect(name)

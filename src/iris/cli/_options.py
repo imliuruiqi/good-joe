@@ -10,8 +10,10 @@ import typer
 from dotenv import load_dotenv
 
 from iris.core.config import DriverKind, GrounderKind, IrisConfig, OpenAIGrounderPreset
-from iris.core.errors import VisionError
+from iris.core.errors import MachineError, VisionError
+from iris.engine.sync import run_sync
 from iris.grounders import create_grounder
+from iris.machines import HyperVMachineProvider
 
 MolmoUrlOpt = Annotated[
     str | None,
@@ -41,6 +43,13 @@ DriverOpt = Annotated[
     typer.Option(
         "--driver",
         help="Target driver: auto | windows | android | rdp (IRIS_DRIVER_KIND).",
+    ),
+]
+MachineOpt = Annotated[
+    str | None,
+    typer.Option(
+        "--machine",
+        help="Hyper-V VM name (auto-starts if off, resolves IPv4, and uses --driver rdp).",
     ),
 ]
 RdpHostOpt = Annotated[
@@ -95,6 +104,15 @@ def load_config() -> IrisConfig:
     return IrisConfig()
 
 
+def resolve_machine_rdp_host(machine: str, *, timeout_s: float = 120.0) -> str:
+    """Ensure Hyper-V VM `machine` is running and return its active IPv4 address."""
+    provider = HyperVMachineProvider()
+    info = run_sync(provider.start(machine, wait_for_ip=True, timeout_s=timeout_s))
+    if not info.ip_address:
+        raise MachineError(f"Hyper-V VM {machine!r} started but did not report an IPv4 address.")
+    return info.ip_address
+
+
 def resolve_session_kwargs(
     *,
     molmo_url: str | None = None,
@@ -105,6 +123,7 @@ def resolve_session_kwargs(
     driver_kind: DriverKind | None = None,
     adb_serial: str | None = None,
     adb_port: int | None = None,
+    machine: str | None = None,
     rdp_host: str | None = None,
     rdp_port: int | None = None,
     rdp_username: str | None = None,
@@ -117,11 +136,21 @@ def resolve_session_kwargs(
     require_vision: bool = False,
 ) -> dict[str, Any]:
     """Assemble keyword arguments for `Iris(...)` / `Agent(...)` from CLI flags + `.env`."""
+    resolved_host = rdp_host
+    resolved_driver = driver_kind
+    if machine is not None:
+        if resolved_host is None:
+            resolved_host = resolve_machine_rdp_host(machine)
+        if resolved_driver is None:
+            resolved_driver = "rdp"
+    elif resolved_host is not None and resolved_driver is None:
+        resolved_driver = "rdp"
+
     cfg = load_config().with_overrides(
-        driver_kind=driver_kind,
+        driver_kind=resolved_driver,
         adb_serial=adb_serial,
         adb_server_port=adb_port,
-        rdp_host=rdp_host,
+        rdp_host=resolved_host,
         rdp_port=rdp_port,
         rdp_username=rdp_username,
         rdp_password=rdp_password,

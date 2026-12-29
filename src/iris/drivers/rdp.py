@@ -165,7 +165,9 @@ class RDPDriver:
         self._rdp = rdp
         self._config = config or DriverConfig()
         self._client: _RdpClientProtocol | None = client
-        self._connect_lock = asyncio.Lock()
+        self._injected_client = client is not None
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._connect_lock: asyncio.Lock | None = None
         self._last_cursor = PixelPoint(x=0, y=0)
 
     @property
@@ -198,6 +200,13 @@ class RDPDriver:
         )
 
     async def _ensure_connected(self) -> _RdpClientProtocol:
+        loop = asyncio.get_running_loop()
+        if self._loop is not loop:
+            if not self._injected_client:
+                self._client = None
+            self._loop = loop
+            self._connect_lock = asyncio.Lock()
+        assert self._connect_lock is not None
         async with self._connect_lock:
             if self._client is None:
                 self._client = _create_simple_rdp_client(self._rdp)
@@ -214,12 +223,22 @@ class RDPDriver:
 
     async def close(self) -> None:
         """Disconnect cleanly from the remote RDP session."""
+        loop = asyncio.get_running_loop()
+        if self._loop is not loop:
+            if not self._injected_client:
+                self._client = None
+            self._loop = None
+            self._connect_lock = None
+            return
+        if self._connect_lock is None:
+            return
         async with self._connect_lock:
             if self._client is not None and self._client.is_connected:
                 try:
                     await self._client.disconnect()
                 finally:
-                    self._client = None
+                    if not self._injected_client:
+                        self._client = None
 
     def _to_pixel(self, point: NormalizedPoint) -> PixelPoint:
         return normalized_to_pixel(point, self.display_info().size)

@@ -15,6 +15,7 @@ from iris.machines.hyperv import (
     map_hyperv_state,
     parse_vm_records,
 )
+from iris.machines.unattend import build_single_file_iso, generate_autounattend_xml
 
 MachineProviderKind = Literal["hyperv"]
 
@@ -31,10 +32,12 @@ __all__ = [
     "HyperVPermissionStatus",
     "MachineProvider",
     "MachineProviderKind",
+    "build_single_file_iso",
     "create_machine_provider",
     "decode_rgb565_thumbnail",
     "escape_ps_single_quoted",
     "extract_ipv4",
+    "generate_autounattend_xml",
     "map_hyperv_state",
     "parse_vm_records",
 ]

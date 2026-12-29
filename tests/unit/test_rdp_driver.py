@@ -208,3 +208,20 @@ async def test_rdp_driver_validation_errors(monkeypatch: pytest.MonkeyPatch) -> 
     )
     with pytest.raises(DriverError, match="Failed to connect to RDP"):
         await drv2.screenshot()
+
+
+def test_sync_iris_closes_async_rdp_driver_cleanly() -> None:
+    from iris.engine.sync import Iris
+
+    fake = _FakeRdpClient(width=800, height=600)
+    drv = RDPDriver(
+        RdpConfig(host="127.0.0.1", username="iris", password="pw", initial_frame_wait_s=0.0),
+        config=DriverConfig(post_action_delay_s=0.0),
+        client=fake,
+    )
+    with Iris(driver=drv) as client:
+        shot = client.screenshot()
+        assert shot.width == 800
+        assert shot.height == 600
+        client.press("enter")
+    assert ("send_key", ("enter",), {"mode": "press"}) in fake.calls

@@ -19,10 +19,16 @@ from iris.cli._options import (
     GrounderPresetOpt,
     GrounderUrlOpt,
     JsonOpt,
+    MachineOpt,
     MolmoUrlOpt,
+    RdpHostOpt,
+    RdpPasswordOpt,
+    RdpPortOpt,
+    RdpUserOpt,
     TraceDirOpt,
     VisionOpt,
     load_config,
+    resolve_machine_rdp_host,
 )
 from iris.cli.install_agent import AgentTarget, install_agent_integration
 from iris.mcp_server import McpTransport, run_mcp_server
@@ -213,6 +219,11 @@ def register_serving_commands(app: typer.Typer) -> None:
                 "--adb-port", help="Custom ADB server port (default: IRIS_ADB_SERVER_PORT)."
             ),
         ] = None,
+        machine: MachineOpt = None,
+        rdp_host: RdpHostOpt = None,
+        rdp_port: RdpPortOpt = None,
+        rdp_user: RdpUserOpt = None,
+        rdp_password: RdpPasswordOpt = None,
         use_grounder: Annotated[
             bool,
             typer.Option(
@@ -232,13 +243,27 @@ def register_serving_commands(app: typer.Typer) -> None:
     ) -> None:
         """Start the Iris Model Context Protocol (MCP) Server for external AI agents."""
         with cli_guard():
+            resolved_host = rdp_host
+            resolved_driver = driver
+            if machine is not None:
+                if resolved_host is None:
+                    resolved_host = resolve_machine_rdp_host(machine)
+                if resolved_driver is None:
+                    resolved_driver = "rdp"
+            elif resolved_host is not None and resolved_driver is None:
+                resolved_driver = "rdp"
+
             run_mcp_server(
                 transport=transport,
                 host=host,
                 port=port,
-                driver_kind=driver,
+                driver_kind=resolved_driver,
                 adb_serial=adb_serial,
                 adb_server_port=adb_port,
+                rdp_host=resolved_host,
+                rdp_port=rdp_port,
+                rdp_username=rdp_user,
+                rdp_password=rdp_password,
                 grounder_kind=grounder_kind,
                 grounder_url=grounder_url or molmo_url,
                 grounder_model=grounder_model,
@@ -282,7 +307,7 @@ def register_serving_commands(app: typer.Typer) -> None:
         ] = None,
         json_output: JsonOpt = False,
     ) -> None:
-        """One-command setup: install the `iris-gui` Skill and register Iris MCP for an AI agent."""
+        """One-command setup: install Iris Skills (`iris-gui`, `iris-sdk`) and register MCP."""
         with cli_guard(json_output=json_output):
             payload = install_agent_integration(
                 target,
@@ -300,9 +325,15 @@ def register_serving_commands(app: typer.Typer) -> None:
                     if "mcp_status" in info
                     else f"Run: {info['mcp_command']}"
                 )
+                skills_map = info.get("skills")
+                if isinstance(skills_map, dict) and skills_map:
+                    skill_note = ", ".join(
+                        f"{s_name} {s_info['status']}" for s_name, s_info in skills_map.items()
+                    )
+                else:
+                    skill_note = f"{info['skill_status']} ({info['skill_path']})"
                 summary_parts.append(
-                    f"[bold cyan]{name}[/bold cyan]: skill {info['skill_status']} "
-                    f"({info['skill_path']}); {mcp_note}"
+                    f"[bold cyan]{name}[/bold cyan]: skills {skill_note}; {mcp_note}"
                 )
             prefix = "[yellow][DRY RUN][/yellow] " if dry_run else "[bold green]OK[/bold green] "
             render_kv_result(

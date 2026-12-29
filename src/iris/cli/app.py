@@ -16,6 +16,7 @@ from iris.cli._options import (
     GrounderKindOpt,
     GrounderUrlOpt,
     JsonOpt,
+    MachineOpt,
     MolmoUrlOpt,
     RdpHostOpt,
     RdpPasswordOpt,
@@ -23,6 +24,7 @@ from iris.cli._options import (
     RdpUserOpt,
     load_config,
     parse_extract_fields,
+    resolve_machine_rdp_host,
 )
 from iris.cli.actions import register_action_commands
 from iris.cli.machines import machine_app
@@ -55,6 +57,7 @@ def doctor(
     grounder_url: GrounderUrlOpt = None,
     driver: DriverOpt = None,
     adb_serial: AdbSerialOpt = None,
+    machine: MachineOpt = None,
     rdp_host: RdpHostOpt = None,
     rdp_port: RdpPortOpt = None,
     rdp_user: RdpUserOpt = None,
@@ -63,10 +66,20 @@ def doctor(
 ) -> None:
     """Check target driver display geometry (Windows/Android/RDP) and Grounder connectivity."""
     with cli_guard(json_output=json_output):
+        resolved_host = rdp_host
+        resolved_driver = driver
+        if machine is not None:
+            if resolved_host is None:
+                resolved_host = resolve_machine_rdp_host(machine)
+            if resolved_driver is None:
+                resolved_driver = "rdp"
+        elif resolved_host is not None and resolved_driver is None:
+            resolved_driver = "rdp"
+
         cfg = load_config().with_overrides(
-            driver_kind=driver,
+            driver_kind=resolved_driver,
             adb_serial=adb_serial,
-            rdp_host=rdp_host,
+            rdp_host=resolved_host,
             rdp_port=rdp_port,
             rdp_username=rdp_user,
             rdp_password=rdp_password,

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import builtins
 import contextlib
+import inspect
 import time
 from collections.abc import Callable, Coroutine, Iterator, Sequence
 from pathlib import Path
@@ -269,7 +270,10 @@ class _SyncEngineBase[TEngine: (AsyncPrimitives, AsyncAgent)]:
         tracer = engine.tracer if isinstance(engine, AsyncPrimitives) else engine.primitives.tracer
         close_driver = getattr(driver, "close", None)
         if callable(close_driver):
-            close_driver()
+            maybe_coro = close_driver()
+            if inspect.iscoroutine(maybe_coro):
+                with contextlib.suppress(Exception):
+                    run_sync(maybe_coro)
         close_tracer = getattr(tracer, "close", None)
         if callable(close_tracer):
             close_tracer()

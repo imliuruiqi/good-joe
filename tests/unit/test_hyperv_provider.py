@@ -241,3 +241,90 @@ async def test_mcp_machine_tools_end_to_end(
         "iris_machine_restore", {"name": "iris-win11-poc", "snapshot_name": "clean-base"}
     )
     provider.restore_snapshot.assert_awaited_once_with("iris-win11-poc", "clean-base")
+
+
+def test_unattend_xml_and_iso_builder(tmp_path: Path) -> None:
+    import xml.etree.ElementTree as ET
+
+    from iris.machines import build_single_file_iso, generate_autounattend_xml
+
+    xml = generate_autounattend_xml(
+        username="iris",
+        password="P&ss<word>!",
+        computer_name="IRIS-QA",
+        bypass_hw_checks=True,
+    )
+    root = ET.fromstring(xml)
+    assert root.tag.endswith("unattend")
+    assert "P&amp;ss&lt;word&gt;!" in xml
+    assert "fDenyTSConnections" in xml
+
+    iso_path = tmp_path / "unattend.iso"
+    payload = xml.encode("utf-8")
+    build_single_file_iso("Autounattend.xml", payload, iso_path)
+    raw = iso_path.read_bytes()
+    assert len(raw) % 2048 == 0
+    # Sector 16: PVD ("CD001"), Sector 17: SVD Joliet ("%/E"), Sector 18: VDST (0xFF)
+    assert raw[16 * 2048 : 16 * 2048 + 6] == b"\x01CD001"
+    assert raw[17 * 2048 : 17 * 2048 + 6] == b"\x02CD001"
+    assert b"%/E" in raw[17 * 2048 : 18 * 2048]
+    assert raw[18 * 2048 : 18 * 2048 + 6] == b"\xffCD001"
+    # Sector 25: raw file content
+    assert raw[25 * 2048 : 25 * 2048 + len(payload)] == payload
+
+
+@pytest.mark.asyncio
+async def test_init_windows_vm_and_cli_machine_resolution(
+    mocker: MockerFixture, tmp_path: Path
+) -> None:
+    from iris.cli._options import resolve_session_kwargs
+
+    provider = HyperVMachineProvider(powershell_path="pwsh")
+    fake_iso = tmp_path / "win11.iso"
+    fake_iso.write_bytes(b"iso")
+    vm_json = json.dumps(
+        {
+            "Name": "qa-win11",
+            "State": "Running",
+            "ProcessorCount": 4,
+            "MemoryAssigned": 6 * 1024 * 1024 * 1024,
+            "IPAddresses": ["172.25.99.10"],
+            "Snapshots": ["clean-base"],
+        }
+    )
+
+    async def _fake_ps(script: str, *, timeout_s: float = 120.0) -> str:
+        del timeout_s
+        if "Checkpoint-VM" in script:
+            return json.dumps({"Name": "clean-base", "Created": "2026-12-29T20:00:00+08:00"})
+        if "Invoke-Command" in script:
+            return "READY"
+        if "ConvertTo-Json" in script:
+            return vm_json
+        return ""
+
+    mocker.patch.object(provider, "_run_ps", side_effect=_fake_ps)
+
+    info = await provider.init_windows_vm(
+        "qa-win11",
+        windows_iso=fake_iso,
+        dest_dir=tmp_path / "vms",
+        password="TestPassword1!",
+        wait_ready=True,
+    )
+    assert info.name == "qa-win11"
+    assert info.snapshots == ("clean-base",)
+    assert (tmp_path / "vms" / "qa-win11" / "unattend.iso").exists()
+
+    # Verify --machine automatically implies driver_kind='rdp' and sets rdp.host
+    mocker.patch("iris.cli._options.resolve_machine_rdp_host", return_value="172.25.99.10")
+    kwargs = resolve_session_kwargs(machine="qa-win11", rdp_username="iris", rdp_password="pw")
+    cfg = kwargs["config"]
+    assert cfg.driver_kind == "rdp"
+    assert cfg.rdp.host == "172.25.99.10"
+    assert cfg.rdp.username == "iris"
+
+    # Verify explicit --rdp-host also implies driver_kind='rdp'
+    kwargs2 = resolve_session_kwargs(rdp_host="10.0.0.8", rdp_username="u", rdp_password="p")
+    assert kwargs2["config"].driver_kind == "rdp"
+    assert kwargs2["config"].rdp.host == "10.0.0.8"

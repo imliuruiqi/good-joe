@@ -345,6 +345,65 @@ def machine_clone(
         _render_machine_info(info, title=f"Cloned VM {info.name}", json_output=json_output)
 
 
+@machine_app.command("init-windows")
+def machine_init_windows(
+    name: Annotated[str, typer.Argument(help="New Windows VM name.")],
+    iso: Annotated[Path, typer.Option("--iso", help="Path to Windows 10/11 ISO image.")],
+    dest_dir: Annotated[
+        Path, typer.Option("--dest-dir", help="Directory to store VM files and VHDX.")
+    ],
+    password: Annotated[
+        str, typer.Option("--password", help="Local Windows password for the sandbox account.")
+    ],
+    user: Annotated[str, typer.Option("--user", help="Local Windows username.")] = "iris",
+    memory_mb: Annotated[int, typer.Option("--memory-mb", help="RAM in MB.")] = 6144,
+    cpus: Annotated[int, typer.Option("--cpus", help="Virtual CPU count.")] = 4,
+    disk_gb: Annotated[int, typer.Option("--disk-gb", help="Dynamic VHDX max size (GB).")] = 64,
+    switch: Annotated[
+        str, typer.Option("--switch", help="Hyper-V virtual switch.")
+    ] = "Default Switch",
+    snapshot: Annotated[
+        str, typer.Option("--snapshot", help="Clean snapshot name saved after install.")
+    ] = "clean-base",
+    wait_ready: Annotated[
+        bool,
+        typer.Option(
+            "--wait/--no-wait",
+            help="Wait for unattended install to finish, eject ISOs, and save clean snapshot.",
+        ),
+    ] = True,
+    timeout: Annotated[
+        float, typer.Option("--timeout", help="Max install wait timeout in seconds.")
+    ] = 1800.0,
+    json_output: JsonOpt = False,
+) -> None:
+    """Create & unattended-install a Windows VM with RDP enabled and clean-base snapshot."""
+    with cli_guard(json_output=json_output):
+        msg = (
+            f"Provisioning Windows VM {name!r} (unattended install, ~5-10 min)..."
+            if wait_ready
+            else f"Booting unattended Windows installer on {name!r}..."
+        )
+        with live_status(msg, json_output=json_output):
+            info = run_sync(
+                _provider().init_windows_vm(
+                    name,
+                    windows_iso=iso,
+                    dest_dir=dest_dir,
+                    password=password,
+                    username=user,
+                    memory_mb=memory_mb,
+                    cpu_count=cpus,
+                    disk_size_gb=disk_gb,
+                    switch_name=switch,
+                    snapshot_name=snapshot or None,
+                    wait_ready=wait_ready,
+                    ready_timeout_s=timeout,
+                )
+            )
+        _render_machine_info(info, title=f"Provisioned VM {info.name}", json_output=json_output)
+
+
 @machine_app.command("delete")
 def machine_delete(
     name: Annotated[str, typer.Argument(help="Virtual machine name to delete.")],
