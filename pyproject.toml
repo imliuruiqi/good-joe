@@ -145,6 +145,10 @@ ignore_missing_imports = true
 module = ["joe.serving.molmo_backend"]
 disallow_untyped_calls = false
 
+[[tool.mypy.overrides]]
+module = ["joe.serving.molmo_kernels"]
+disallow_subclassing_any = false
+
 [tool.pydantic-mypy]
 init_forbid_extra = true
 init_typed = true
