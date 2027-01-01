@@ -7,11 +7,11 @@ from pathlib import Path
 import pytest
 from PIL import Image, ImageDraw
 
-from iris.cache import NoOpActionCache, VisualPatchCache
-from iris.core.config import CacheConfig
-from iris.core.protocols import ActionCache, Grounder
-from iris.core.types import NormalizedPoint, Screenshot
-from iris.grounders import CachingGrounder
+from joe.cache import NoOpActionCache, VisualPatchCache
+from joe.core.config import CacheConfig
+from joe.core.protocols import ActionCache, Grounder
+from joe.core.types import NormalizedPoint, Screenshot
+from joe.grounders import CachingGrounder
 from tests.unit.conftest import GrounderFactory
 
 

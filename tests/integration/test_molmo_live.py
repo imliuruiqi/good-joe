@@ -17,12 +17,12 @@ from typing import Any
 
 import pytest
 
-from iris.cache import VisualPatchCache
-from iris.core.config import DriverConfig, FailSafeConfig
-from iris.drivers.windows import WindowsDriver
-from iris.engine import AsyncPrimitives
-from iris.grounders import CachingGrounder, MolmoPointHttpGrounder
-from iris.trace import LocalArtifactTracer
+from joe.cache import VisualPatchCache
+from joe.core.config import DriverConfig, FailSafeConfig
+from joe.drivers.windows import WindowsDriver
+from joe.engine import AsyncPrimitives
+from joe.grounders import CachingGrounder, MolmoPointHttpGrounder
+from joe.trace import LocalArtifactTracer
 
 _MOLMO_SANDBOX_APP = r"""
 import ctypes
@@ -37,7 +37,7 @@ except Exception:
     pass
 
 root = tk.Tk()
-root.title("Iris Molmo Grounding Sandbox")
+root.title("Joe Molmo Grounding Sandbox")
 root.geometry("620x360+260+180")
 root.configure(bg="#f5f6fa")
 root.attributes("-topmost", True)
@@ -51,7 +51,7 @@ def on_red_click() -> None:
 
 header = tk.Label(
     root,
-    text="Iris Visual Grounding Benchmark",
+    text="Joe Visual Grounding Benchmark",
     font=("Segoe UI", 16, "bold"),
     bg="#f5f6fa",
     fg="#1e272e",
@@ -119,7 +119,7 @@ root.destroy()
 @pytest.mark.integration
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows-only live Molmo test")
 async def test_live_molmo_grounding_and_visual_cache(tmp_path: Path) -> None:
-    molmo_url = os.environ.get("IRIS_MOLMO_URL", "http://localhost:8000")
+    molmo_url = os.environ.get("JOE_MOLMO_URL", "http://localhost:8000")
     raw_grounder = MolmoPointHttpGrounder(base_url=molmo_url, max_image_size=1024)
     if not await raw_grounder.health_check():
         pytest.skip(f"MolmoPoint server not reachable at {molmo_url}")

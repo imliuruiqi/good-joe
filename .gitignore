@@ -8,9 +8,9 @@ __pycache__/
 dist/
 build/
 *.egg-info/
-.iris_cache/
-.iris_experience/
-.iris_traces/
+.joe_cache/
+.joe_experience/
+.joe_traces/
 .env
 trace-ui/node_modules/
 trace-ui/dist/

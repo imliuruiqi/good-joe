@@ -1,7 +1,7 @@
 import type { ReportPayload, RunListItem, TraceEvent, UserPrefs } from "../shared/types";
 
 export const IS_HTTP = window.location.protocol.startsWith("http");
-export const PREFS_KEY = "iris-trace-prefs-v1";
+export const PREFS_KEY = "joe-trace-prefs-v1";
 
 export const OVERSCROLL_RATIO = 0.35;
 export const SAFE_ZONE_HALF = 0.28;
@@ -10,7 +10,7 @@ export const ADAPTIVE_MIN_SCALE_RATIO = 0.68;
 
 declare global {
   interface Window {
-    __IRIS_EMBEDDED_REPORT__?: ReportPayload;
+    __JOE_EMBEDDED_REPORT__?: ReportPayload;
   }
 }
 
@@ -80,7 +80,7 @@ export interface ReportStore {
   wasNarrowSidebar: boolean;
 }
 
-const initialReport: ReportPayload = window.__IRIS_EMBEDDED_REPORT__ ?? {
+const initialReport: ReportPayload = window.__JOE_EMBEDDED_REPORT__ ?? {
   run_name: "",
   summary: {},
   events: [],

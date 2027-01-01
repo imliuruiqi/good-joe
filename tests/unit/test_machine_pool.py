@@ -9,11 +9,11 @@ from unittest.mock import AsyncMock
 import pytest
 from pytest_mock import MockerFixture
 
-from iris.core.errors import MachineError
-from iris.core.types import MachineInfo
-from iris.drivers.rdp import RDPDriver
-from iris.drivers.remote import RemoteWorkerDriver
-from iris.machines import HyperVMachineProvider, MachinePool
+from joe.core.errors import MachineError
+from joe.core.types import MachineInfo
+from joe.drivers.rdp import RDPDriver
+from joe.drivers.remote import RemoteWorkerDriver
+from joe.machines import HyperVMachineProvider, MachinePool
 
 
 @pytest.mark.asyncio
@@ -37,7 +37,7 @@ async def test_static_pool_exclusive_concurrency_and_snapshot_reset(
     pool = MachinePool(
         provider,
         machines=["vm-1", "vm-2"],
-        rdp_username="iris",
+        rdp_username="joe",
         rdp_password="pw",
         reset_snapshot="clean-base",
     )
@@ -132,12 +132,12 @@ async def test_ephemeral_differencing_pool_clone_and_cleanup(
         base_vhdx=base,
         dest_dir=tmp_path / "clones",
         max_workers=2,
-        rdp_username="iris",
+        rdp_username="joe",
         rdp_password="pw",
     )
     async with pool.acquire() as lease:
         assert lease.ephemeral is True
-        assert lease.machine.name.startswith("iris-ephemeral-")
+        assert lease.machine.name.startswith("joe-ephemeral-")
         clone_name = lease.machine.name
 
     delete_mock.assert_awaited_once_with(clone_name, remove_disks=True)
@@ -154,7 +154,7 @@ def test_machine_pool_validation_errors(mocker: MockerFixture, tmp_path: Path) -
 
 
 def test_android_remote_tcp_auto_connect(mocker: MockerFixture) -> None:
-    from iris.drivers import AndroidDriver, is_adb_tcp_serial
+    from joe.drivers import AndroidDriver, is_adb_tcp_serial
 
     assert is_adb_tcp_serial("192.168.1.50:5555") is True
     assert is_adb_tcp_serial("redroid-01.lan:5555") is True
@@ -162,7 +162,7 @@ def test_android_remote_tcp_auto_connect(mocker: MockerFixture) -> None:
     assert is_adb_tcp_serial("R3CN90ABCDE") is False
 
     connect_mock = mocker.patch(
-        "iris.drivers.android.adb_connect", return_value="connected to 10.0.1.50:5555"
+        "joe.drivers.android.adb_connect", return_value="connected to 10.0.1.50:5555"
     )
     drv = AndroidDriver(serial="10.0.1.50:5555")
     assert drv.serial == "10.0.1.50:5555"

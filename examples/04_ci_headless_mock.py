@@ -1,4 +1,4 @@
-"""Example 4: Headless CI unit test for custom Iris automation workflows (0 GPU, 0 API key).
+"""Example 4: Headless CI unit test for custom Joe automation workflows (0 GPU, 0 API key).
 
 Run anywhere (including Linux CI):
     uv run pytest examples/04_ci_headless_mock.py
@@ -8,8 +8,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel
 
-from iris import Agent, PlannedAction
-from iris.testing import fake_agent
+from joe import Agent, PlannedAction
+from joe.testing import fake_agent
 
 
 class OrderSummary(BaseModel):

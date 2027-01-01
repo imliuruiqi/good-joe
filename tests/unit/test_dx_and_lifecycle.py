@@ -9,7 +9,7 @@ from PIL import Image
 from pydantic import BaseModel
 from pytest_mock import MockerFixture
 
-from iris.cli._format import (
+from joe.cli._format import (
     _error_hint,
     render_action_result,
     render_doctor,
@@ -17,11 +17,11 @@ from iris.cli._format import (
     render_task_result,
     render_trace_list,
 )
-from iris.cli.app import _parse_extract_fields
-from iris.cli.install_agent import install_agent_integration
-from iris.core.config import IrisConfig
-from iris.core.errors import DriverError, GroundingError
-from iris.core.types import (
+from joe.cli.app import _parse_extract_fields
+from joe.cli.install_agent import install_agent_integration
+from joe.core.config import JoeConfig
+from joe.core.errors import DriverError, GroundingError
+from joe.core.types import (
     ActionResult,
     GroundingResult,
     NormalizedBox,
@@ -34,11 +34,11 @@ from iris.core.types import (
     TokenUsage,
     TraceEvent,
 )
-from iris.engine.agent import AsyncAgent
-from iris.engine.diff import compare_screenshots
-from iris.engine.primitives import AsyncPrimitives
-from iris.grounders import MolmoPointHttpGrounder, OpenAIVisionGrounder
-from iris.trace import LocalArtifactTracer, load_trace_events, make_run_name
+from joe.engine.agent import AsyncAgent
+from joe.engine.diff import compare_screenshots
+from joe.engine.primitives import AsyncPrimitives
+from joe.grounders import MolmoPointHttpGrounder, OpenAIVisionGrounder
+from joe.trace import LocalArtifactTracer, load_trace_events, make_run_name
 from tests.unit.conftest import DriverFactory, GrounderFactory, VisionFactory, make_screenshot
 
 
@@ -109,7 +109,7 @@ async def test_agent_act_invokes_on_step_callback(
 
 def test_rich_cli_renderers_and_error_hints(mocker: MockerFixture) -> None:
     # Exercise Rich TTY branch directly
-    mocker.patch("iris.cli._format.should_use_json", return_value=False)
+    mocker.patch("joe.cli._format.should_use_json", return_value=False)
 
     render_doctor(
         {
@@ -143,7 +143,7 @@ def test_rich_cli_renderers_and_error_hints(mocker: MockerFixture) -> None:
     render_trace_list(
         [
             {
-                "run_dir": ".iris_traces/run_1",
+                "run_dir": ".joe_traces/run_1",
                 "summary": {
                     "succeeded_steps": 2,
                     "total_steps": 2,
@@ -167,7 +167,7 @@ def test_rich_cli_renderers_and_error_hints(mocker: MockerFixture) -> None:
 
 
 def test_default_thinking_budget_and_meaningful_run_name() -> None:
-    assert IrisConfig().vision_thinking_budget == 0
+    assert JoeConfig().vision_thinking_budget == 0
     en_name = make_run_name("calculate 5 + 5 and get the answer")
     assert en_name.endswith("_calculate-5-5-and-get-the-answer")
     zh_name = make_run_name("打开设置并进入电池")
@@ -356,49 +356,60 @@ def test_install_agent_integration_merges_mcp_and_copies_skill(tmp_path: Path) -
     # Dry-run should not write skill directory or alter mcp_config.json
     dry = install_agent_integration("antigravity", home_dir=fake_home, dry_run=True)
     assert dry["dry_run"] is True
-    assert not (fake_home / ".gemini" / "config" / "skills" / "iris-gui").exists()
+    assert not (fake_home / ".gemini" / "config" / "skills" / "joe-gui").exists()
 
     res = install_agent_integration("antigravity", home_dir=fake_home)
     assert res["targets"]["antigravity"]["skill_status"] == "installed"
+    assert res["targets"]["antigravity"]["skills"]["joe-gui"]["status"] == "installed"
+    assert res["targets"]["antigravity"]["skills"]["joe-sdk"]["status"] == "installed"
     assert res["targets"]["antigravity"]["mcp_status"] == "added"
-    assert (fake_home / ".gemini" / "config" / "skills" / "iris-gui" / "SKILL.md").is_file()
+    assert (fake_home / ".gemini" / "config" / "skills" / "joe-gui" / "SKILL.md").is_file()
     assert (
-        fake_home / ".gemini" / "config" / "skills" / "iris-gui" / "references" / "setup.md"
+        fake_home / ".gemini" / "config" / "skills" / "joe-gui" / "references" / "setup.md"
     ).is_file()
+    assert (fake_home / ".gemini" / "config" / "skills" / "joe-sdk" / "SKILL.md").is_file()
 
     merged = json.loads(mcp_cfg.read_text(encoding="utf-8"))
     assert "existing" in merged["mcpServers"]
-    assert merged["mcpServers"]["iris"]["command"] == "uv"
-    assert "mcp" in merged["mcpServers"]["iris"]["args"]
+    assert merged["mcpServers"]["joe"]["command"] == "uv"
+    assert "mcp" in merged["mcpServers"]["joe"]["args"]
 
 
-def test_install_agent_wheel_fallback_uses_bundled_skill_and_iris_command(
+def test_install_agent_wheel_fallback_uses_bundled_skill_and_joe_command(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import json
 
-    from iris.cli import install_agent as mod
+    from joe.cli import install_agent as mod
 
-    bundled_dir = tmp_path / "bundled_skill"
-    bundled_dir.mkdir()
-    (bundled_dir / "SKILL.md").write_text("# Iris Skill\n", encoding="utf-8")
+    bundled_gui = tmp_path / "bundled_gui"
+    bundled_gui.mkdir()
+    (bundled_gui / "SKILL.md").write_text("# Joe GUI Skill\n", encoding="utf-8")
+
+    bundled_sdk = tmp_path / "bundled_sdk"
+    bundled_sdk.mkdir()
+    (bundled_sdk / "SKILL.md").write_text("# Joe SDK Skill\n", encoding="utf-8")
 
     def _no_repo(_start: Path | None = None) -> Path:
         raise FileNotFoundError("no repo")
 
+    def _fake_bundled(_stack: object, skill_name: str = "joe-gui") -> Path | None:
+        return {"joe-gui": bundled_gui, "joe-sdk": bundled_sdk}.get(skill_name)
+
     monkeypatch.setattr(mod, "find_repo_root", _no_repo)
-    monkeypatch.setattr(mod, "_locate_bundled_skill_dir", lambda _stack: bundled_dir)
+    monkeypatch.setattr(mod, "_locate_bundled_skill_dir", _fake_bundled)
 
     fake_home = tmp_path / "home"
     res = install_agent_integration("antigravity", home_dir=fake_home)
     assert res["repo_dir"] is None
-    assert (fake_home / ".gemini" / "config" / "skills" / "iris-gui" / "SKILL.md").is_file()
+    assert (fake_home / ".gemini" / "config" / "skills" / "joe-gui" / "SKILL.md").is_file()
+    assert (fake_home / ".gemini" / "config" / "skills" / "joe-sdk" / "SKILL.md").is_file()
 
     mcp_cfg = fake_home / ".gemini" / "config" / "mcp_config.json"
     merged = json.loads(mcp_cfg.read_text(encoding="utf-8"))
-    assert merged["mcpServers"]["iris"] == {
-        "command": "iris",
+    assert merged["mcpServers"]["joe"] == {
+        "command": "joe",
         "args": ["mcp", "--transport", "stdio"],
     }
 

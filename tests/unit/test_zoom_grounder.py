@@ -5,9 +5,9 @@ from __future__ import annotations
 import pytest
 from PIL import Image
 
-from iris.core.protocols import Grounder
-from iris.core.types import GroundingResult, NormalizedPoint, Screenshot
-from iris.grounders import ZoomInGrounder
+from joe.core.protocols import Grounder
+from joe.core.types import GroundingResult, NormalizedPoint, Screenshot
+from joe.grounders import ZoomInGrounder
 from tests.unit.conftest import GrounderFactory
 
 

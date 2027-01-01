@@ -241,7 +241,7 @@ function bootReportViewer(): void {
       payload?: ReportPayload;
       blobMap?: Record<string, string>;
     };
-    if (msg.type === "IRIS_LOAD_LOCAL" && msg.payload) {
+    if (msg.type === "JOE_LOAD_LOCAL" && msg.payload) {
       store.localMode = true;
       store.localBlobMap = msg.blobMap || {};
       store.report = msg.payload;
@@ -253,7 +253,7 @@ function bootReportViewer(): void {
       store.forceCameraReset = true;
       clearImageCache();
       store.pulseSeq++;
-      document.title = `Iris Trace Viewer — ${store.activeRunName}`;
+      document.title = `Joe Trace Viewer — ${store.activeRunName}`;
       renderAll();
     }
   });
@@ -262,7 +262,7 @@ function bootReportViewer(): void {
   renderAll();
   void initRunSwitcher(handleSwitchRun);
   if (store.localMode && window.parent && window.parent !== window) {
-    window.parent.postMessage({ type: "IRIS_VIEWER_READY" }, window.location.origin);
+    window.parent.postMessage({ type: "JOE_VIEWER_READY" }, window.location.origin);
   }
 }
 

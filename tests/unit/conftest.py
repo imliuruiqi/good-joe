@@ -1,4 +1,4 @@
-"""Shared pytest-mock typed fixtures for Iris unit tests."""
+"""Shared pytest-mock typed fixtures for Joe unit tests."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ import pytest
 from PIL import Image, ImageDraw
 from pytest_mock import MockerFixture
 
-from iris.core.protocols import ConfirmationHook, Driver, Grounder, VisionProvider
-from iris.core.types import (
+from joe.core.protocols import ConfirmationHook, Driver, Grounder, VisionProvider
+from joe.core.types import (
     GroundingResult,
     NormalizedPoint,
     PixelPoint,

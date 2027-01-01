@@ -6,13 +6,17 @@ import numpy as np
 import pytest
 from pytest_mock import MockerFixture
 
-from iris.core.config import FailSafeConfig
-from iris.core.errors import DriverError, FailSafeTriggeredError
-from iris.core.protocols import Driver
-from iris.core.types import DisplayInfo, PixelPoint
-from iris.drivers.base import assert_not_in_fail_safe_corner
-from iris.drivers.windows import WindowsDriver, resolve_virtual_key
-from iris.drivers.windows.capture import DxgiUnavailableError, WindowsScreenCapturer
+from joe.core.config import FailSafeConfig
+from joe.core.errors import DriverError, FailSafeTriggeredError
+from joe.core.protocols import Driver
+from joe.core.types import DisplayInfo, PixelPoint
+from joe.drivers.base import assert_not_in_fail_safe_corner
+from joe.drivers.windows import WindowsDriver, resolve_virtual_key
+from joe.drivers.windows.capture import (
+    DxgiUnavailableError,
+    GdiMssCapturer,
+    WindowsScreenCapturer,
+)
 
 
 def test_fail_safe_triggers_in_top_left_corner() -> None:
@@ -53,13 +57,13 @@ def test_windows_driver_satisfies_protocol() -> None:
 
 def test_windows_screen_capturer_auto_falls_back_to_gdi(mocker: MockerFixture) -> None:
     mocker.patch(
-        "iris.drivers.windows.capture.DxgiCapturer",
+        "joe.drivers.windows.capture.DxgiCapturer",
         side_effect=DxgiUnavailableError("no gpu"),
     )
     fake_rgb = np.zeros((100, 200, 3), dtype=np.uint8)
     fake_geo = {"left": 0, "top": 0, "width": 200, "height": 100}
     mocker.patch(
-        "iris.drivers.windows.capture.GdiMssCapturer.grab_rgb",
+        "joe.drivers.windows.capture.GdiMssCapturer.grab_rgb",
         return_value=(fake_rgb, fake_geo),
     )
 
@@ -72,3 +76,17 @@ def test_windows_screen_capturer_auto_falls_back_to_gdi(mocker: MockerFixture) -
     strict_cap = WindowsScreenCapturer(backend="dxgi")
     with pytest.raises(DxgiUnavailableError):
         strict_cap.capture_image()
+
+
+def test_gdi_mss_capturer_wraps_bitblt_error_as_driver_error(mocker: MockerFixture) -> None:
+    fake_sct = mocker.MagicMock()
+    fake_sct.monitors = [
+        {"left": 0, "top": 0, "width": 1024, "height": 768},
+        {"left": 0, "top": 0, "width": 1024, "height": 768},
+    ]
+    fake_sct.grab.side_effect = RuntimeError("BitBlt failed")
+    mocker.patch("joe.drivers.windows.capture.mss.MSS", return_value=fake_sct)
+
+    capturer = GdiMssCapturer()
+    with pytest.raises(DriverError, match="interactive desktop session"):
+        capturer.grab_rgb()

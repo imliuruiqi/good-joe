@@ -8,10 +8,10 @@ import httpx
 import pytest
 from PIL import Image
 
-from iris.core.errors import GroundingError
-from iris.core.protocols import Grounder
-from iris.core.types import NormalizedPoint, Screenshot
-from iris.grounders import MolmoPointHttpGrounder
+from joe.core.errors import GroundingError
+from joe.core.protocols import Grounder
+from joe.core.types import NormalizedPoint, Screenshot
+from joe.grounders import MolmoPointHttpGrounder
 
 
 async def test_molmo_grounder_normalizes_resized_coordinates() -> None:
@@ -114,9 +114,9 @@ def test_screenshot_resize_jpeg_caches_per_params() -> None:
 async def test_local_molmo_grounder_lazy_load_locate_and_close() -> None:
     from unittest.mock import MagicMock
 
-    from iris.core.config import IrisConfig
-    from iris.grounders import LocalMolmoGrounder, create_grounder
-    from iris.serving import MolmoPredictResponse, PointingBackend
+    from joe.core.config import JoeConfig
+    from joe.grounders import LocalMolmoGrounder, create_grounder
+    from joe.serving import MolmoPredictResponse, PointingBackend
 
     backend = MagicMock(spec=PointingBackend)
     backend.is_loaded = False
@@ -161,7 +161,7 @@ async def test_local_molmo_grounder_lazy_load_locate_and_close() -> None:
     backend.unload.assert_called_once()
 
     created = create_grounder(
-        IrisConfig(_env_file=None, grounder_kind="molmo_local", molmo_profile="turbo")
+        JoeConfig(_env_file=None, grounder_kind="molmo_local", molmo_profile="turbo")
     )
     assert isinstance(created, LocalMolmoGrounder)
 
@@ -172,8 +172,8 @@ async def test_batch_follow_up_actions_ground_against_initial_frame(
 ) -> None:
     from typing import cast
 
-    from iris.core.types import GroundingResult, PlannedAction, QueuedAction
-    from iris.engine.agent import AsyncAgent
+    from joe.core.types import GroundingResult, PlannedAction, QueuedAction
+    from joe.engine.agent import AsyncAgent
     from tests.unit.conftest import DriverFactory, VisionFactory, make_screenshot
 
     seen_shots: list[Screenshot] = []
@@ -222,6 +222,85 @@ async def test_batch_follow_up_actions_ground_against_initial_frame(
     assert len(seen_shots) == 2
     assert seen_shots[0] is shot0
     assert seen_shots[1] is shot0
+
+
+async def test_agent_act_runs_speculative_prefetch_and_batch_grounding(
+    make_driver: object,
+    make_vision: object,
+) -> None:
+    from collections.abc import Sequence
+    from typing import cast
+
+    from joe.core.types import GroundingResult, PlannedAction, QueuedAction
+    from joe.engine.agent import AsyncAgent
+    from tests.unit.conftest import DriverFactory, VisionFactory, make_screenshot
+
+    prefetched: list[Screenshot] = []
+    batch_calls: list[list[str]] = []
+    single_calls: list[str] = []
+
+    class PrefetchAndBatchGrounder:
+        async def prefetch(self, screenshot: Screenshot) -> str | None:
+            prefetched.append(screenshot)
+            return "prefetched-hash"
+
+        async def locate(
+            self,
+            screenshot: Screenshot,
+            target: str,
+            *,
+            hint: NormalizedPoint | None = None,
+        ) -> GroundingResult:
+            _ = (screenshot, hint)
+            single_calls.append(target)
+            return GroundingResult(point=NormalizedPoint(x=0.5, y=0.5), source="model")
+
+        async def locate_batch(
+            self,
+            screenshot: Screenshot,
+            targets: Sequence[str],
+            *,
+            hints: Sequence[NormalizedPoint | None] | None = None,
+        ) -> list[GroundingResult]:
+            _ = (screenshot, hints)
+            batch_calls.append(list(targets))
+            return [
+                GroundingResult(point=NormalizedPoint(x=0.2 + 0.1 * i, y=0.5), source="model")
+                for i in range(len(targets))
+            ]
+
+    driver_factory = cast(DriverFactory, make_driver)
+    vision_factory = cast(VisionFactory, make_vision)
+
+    shot0 = make_screenshot((10, 10, 10))
+    shot1 = make_screenshot((80, 80, 80))
+    shot2 = make_screenshot((160, 160, 160))
+    driver = driver_factory([shot0, shot1, shot2, shot2])
+    vision = vision_factory(
+        plans=[
+            PlannedAction(
+                action="click",
+                reasoning="Click 5 then +",
+                target_description="Button 5",
+                expected_outcome="5 clicked",
+                follow_up_actions=[
+                    QueuedAction(
+                        action="click",
+                        target_description="Button +",
+                        expected_outcome="+ clicked",
+                    )
+                ],
+            ),
+            PlannedAction(action="finish", reasoning="Done", final_answer="ok"),
+        ]
+    )
+    agent = AsyncAgent(driver=driver, grounder=PrefetchAndBatchGrounder(), vision=vision)
+    res = await agent.act("Click 5 and +")
+
+    assert res.succeeded is True
+    assert shot0 in prefetched
+    assert batch_calls == [["Button 5", "Button +"]]
+    assert single_calls == []
 
 
 async def test_molmo_grounder_uses_hint_to_disambiguate_multiple_points() -> None:

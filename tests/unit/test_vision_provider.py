@@ -6,9 +6,9 @@ from PIL import Image
 from pydantic import BaseModel
 from pydantic_ai.models.test import TestModel
 
-from iris.core.protocols import VisionProvider
-from iris.core.types import Screenshot
-from iris.vision import PydanticAIVisionProvider
+from joe.core.protocols import VisionProvider
+from joe.core.types import Screenshot
+from joe.vision import PydanticAIVisionProvider
 
 
 class _OrderSummary(BaseModel):

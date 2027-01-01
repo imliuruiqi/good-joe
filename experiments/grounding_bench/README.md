@@ -1,4 +1,4 @@
-# Iris Grounding Benchmark & MolmoPoint Optimization Lab
+# Joe Grounding Benchmark & MolmoPoint Optimization Lab
 
 Preserved experiment suite for empirically profiling `MolmoPoint-GUI-8B` optimizations and comparing GUI grounding models on local GPU hardware (RTX 5080 16GB, CUDA 13.0, PyTorch 2.11).
 

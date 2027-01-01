@@ -15,4 +15,4 @@
 - [ ] `uv run ruff check .` passes
 - [ ] `uv run mypy src tests` passes
 - [ ] `uv run pytest -m "not integration" -q` passes
-- [ ] No local secrets or artifacts committed (`.env`, `.iris_cache/`, `.iris_experience/`, `.iris_traces/`)
+- [ ] No local secrets or artifacts committed (`.env`, `.joe_cache/`, `.joe_experience/`, `.joe_traces/`)

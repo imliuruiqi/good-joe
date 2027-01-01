@@ -9,10 +9,10 @@ import pytest
 from pytest_mock import MockerFixture
 from typer.testing import CliRunner
 
-from iris.cli.app import app
-from iris.core.protocols import MachineProvider
-from iris.core.types import MachineInfo
-from iris.machines import (
+from joe.cli.app import app
+from joe.core.protocols import MachineProvider
+from joe.core.types import MachineInfo
+from joe.machines import (
     HyperVMachineProvider,
     VirtualBoxMachineProvider,
     VirtualBoxPermissionStatus,
@@ -65,12 +65,12 @@ def test_virtualbox_parsers() -> None:
 
 
 def test_auto_provider_falls_back_to_virtualbox_on_windows_home(mocker: MockerFixture) -> None:
-    mocker.patch("iris.machines._is_hyperv_available", return_value=False)
-    mocker.patch("iris.machines.find_vboxmanage", return_value="C:\\VBox\\VBoxManage.exe")
+    mocker.patch("joe.machines._is_hyperv_available", return_value=False)
+    mocker.patch("joe.machines.find_vboxmanage", return_value="C:\\VBox\\VBoxManage.exe")
     drv = create_machine_provider("auto")
     assert isinstance(drv, VirtualBoxMachineProvider)
 
-    mocker.patch("iris.machines._is_hyperv_available", return_value=True)
+    mocker.patch("joe.machines._is_hyperv_available", return_value=True)
     drv2 = create_machine_provider("auto")
     assert isinstance(drv2, HyperVMachineProvider)
 
@@ -160,7 +160,7 @@ def test_machine_cli_virtualbox_provider(mocker: MockerFixture) -> None:
             )
         ]
     )
-    mocker.patch("iris.cli.machines._provider", return_value=fake)
+    mocker.patch("joe.cli.machines._provider", return_value=fake)
 
     runner = CliRunner()
     res_doc = runner.invoke(app, ["machine", "doctor", "--provider", "virtualbox", "--json"])

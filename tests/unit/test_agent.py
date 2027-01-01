@@ -8,17 +8,17 @@ from unittest.mock import MagicMock
 import pytest
 from typer.testing import CliRunner
 
-from iris.cache import VisualPatchCache
-from iris.cli.app import app as cli_app
-from iris.core.config import IrisConfig
-from iris.core.errors import (
+from joe.cache import VisualPatchCache
+from joe.cli.app import app as cli_app
+from joe.core.config import JoeConfig
+from joe.core.errors import (
     ActionDeniedError,
     FailSafeTriggeredError,
     GroundingError,
     MaxStepsExceededError,
     VisionError,
 )
-from iris.core.types import (
+from joe.core.types import (
     ActionResult,
     GroundingResult,
     NormalizedBox,
@@ -27,8 +27,8 @@ from iris.core.types import (
     StepRecord,
     TokenUsage,
 )
-from iris.engine import Agent, AsyncAgent, SlidingWindowMemory
-from iris.grounders import CachingGrounder
+from joe.engine import Agent, AsyncAgent, SlidingWindowMemory
+from joe.grounders import CachingGrounder
 from tests.unit.conftest import DriverFactory, GrounderFactory, VisionFactory, make_screenshot
 
 
@@ -69,13 +69,13 @@ async def test_stateful_agent_passes_prior_click_history_into_act(
                 action="type_text",
                 reasoning="Type query into search box",
                 target_description="Search input box",
-                text="iris automation",
+                text="joe automation",
                 expected_outcome="Search box shows text",
             ),
             PlannedAction(
                 action="finish",
                 reasoning="Search query typed successfully",
-                final_answer="Typed 'iris automation'",
+                final_answer="Typed 'joe automation'",
             ),
         ]
     )
@@ -84,9 +84,9 @@ async def test_stateful_agent_passes_prior_click_history_into_act(
     await agent.click("Settings icon")
     assert len(agent.history) == 1
 
-    result = await agent.act("Search for iris automation", max_steps=5)
+    result = await agent.act("Search for joe automation", max_steps=5)
     assert result.succeeded is True
-    assert result.summary == "Typed 'iris automation'"
+    assert result.summary == "Typed 'joe automation'"
     assert len(result.steps) == 1
     assert planner.plan_step.await_count == 2
 
@@ -96,7 +96,7 @@ async def test_stateful_agent_passes_prior_click_history_into_act(
     assert first_plan_history[0].result.target == "Settings icon"
     assert len(second_plan_history) == 2
     assert second_plan_history[1].result.kind == "type_text"
-    driver.type_text.assert_awaited_once_with("iris automation", paste=False, interval_s=0.0)
+    driver.type_text.assert_awaited_once_with("joe automation", paste=False, interval_s=0.0)
 
 
 async def test_act_on_no_change_invokes_verifier_and_invalidates_cache(
@@ -124,7 +124,7 @@ async def test_act_on_no_change_invokes_verifier_and_invalidates_cache(
         driver,
         grounder=cached,
         vision=planner,
-        config=IrisConfig(verification_policy="on_no_change"),
+        config=JoeConfig(verification_policy="on_no_change"),
     )
 
     await agent.click("Red button")

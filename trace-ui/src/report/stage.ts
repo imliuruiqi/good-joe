@@ -230,8 +230,8 @@ export function renderStage(onToggleZoom: () => void): void {
       <div class="empty-state">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="1.4"/><path d="M21 15l-5-5L5 21"/></svg>
         <span>No trace events recorded for this run.</span>
-        <code class="empty-hint-cmd mono">iris act "your goal" --trace-dir .iris_traces</code>
-        <span class="metric-sub">or <code class="mono">iris ground "element" --trace-dir .iris_traces</code></span>
+        <code class="empty-hint-cmd mono">joe act "your goal" --trace-dir .joe_traces</code>
+        <span class="metric-sub">or <code class="mono">joe ground "element" --trace-dir .joe_traces</code></span>
       </div>`;
     statusEl.textContent = "";
     return;

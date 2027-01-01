@@ -1,14 +1,14 @@
 """Example 3: DirectX/Vulkan game smoke test combining `agent.app()` and `agent.act()`.
 
 Run:
-    uv run pytest examples/03_game_smoke_test.py --iris-trace=retain-on-failure
+    uv run pytest examples/03_game_smoke_test.py --joe-trace=retain-on-failure
 """
 
 from __future__ import annotations
 
 import pytest
 
-from iris import Agent
+from joe import Agent
 
 pytestmark = pytest.mark.integration
 

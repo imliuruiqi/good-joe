@@ -10,21 +10,21 @@ from mcp.types import CallToolResult, TextContent
 from PIL import Image, ImageDraw
 from pytest_mock import MockerFixture
 
-from iris.core.config import DriverConfig
-from iris.core.errors import ExpectationFailedError
-from iris.core.types import (
+from joe.core.config import DriverConfig
+from joe.core.errors import ExpectationFailedError
+from joe.core.types import (
     ActionResult,
     NormalizedPoint,
     PlannedAction,
     Screenshot,
     TaskResult,
 )
-from iris.drivers import AndroidDriver
-from iris.engine.agent import AsyncAgent
-from iris.engine.diff import compare_screenshots
-from iris.engine.primitives import AsyncPrimitives
-from iris.mcp_server import create_mcp_server
-from iris.vision.pydantic_ai import _resolve_model_settings
+from joe.drivers import AndroidDriver
+from joe.engine.agent import AsyncAgent
+from joe.engine.diff import compare_screenshots
+from joe.engine.primitives import AsyncPrimitives
+from joe.mcp_server import create_mcp_server
+from joe.vision.pydantic_ai import _resolve_model_settings
 from tests.unit.conftest import DriverFactory, GrounderFactory, VisionFactory, make_screenshot
 
 
@@ -139,7 +139,7 @@ async def test_hold_key_and_new_mcp_qa_tools(
     await android.hold_key("power", 0.8)
     adb_mock.assert_awaited_once_with("shell", "input", "keyevent", "--longpress", "KEYCODE_POWER")
 
-    # MCP server exposes iris_expect, iris_hold_key, and app lifecycle tools
+    # MCP server exposes joe_expect, joe_hold_key, and app lifecycle tools
     driver = make_driver([make_screenshot()])
     driver.hold_key = mocker.AsyncMock(return_value=None)
     primitives = AsyncPrimitives(
@@ -150,34 +150,34 @@ async def test_hold_key_and_new_mcp_qa_tools(
     server = create_mcp_server(primitives=primitives)
 
     mocker.patch(
-        "iris.mcp_server.launch_app",
+        "joe.mcp_server.launch_app",
         return_value={"launched": "calc.exe", "method": "process", "pid": 1234},
     )
-    mocker.patch("iris.mcp_server.is_process_running", return_value=True)
-    mocker.patch("iris.mcp_server.close_process", return_value=True)
-    mocker.patch("iris.mcp_server.focus_window", return_value="Calculator")
+    mocker.patch("joe.mcp_server.is_process_running", return_value=True)
+    mocker.patch("joe.mcp_server.close_process", return_value=True)
+    mocker.patch("joe.mcp_server.focus_window", return_value="Calculator")
 
-    exp_res = _tool_json(await server.call_tool("iris_expect", {"condition": "Menu visible"}))
+    exp_res = _tool_json(await server.call_tool("joe_expect", {"condition": "Menu visible"}))
     assert exp_res == {"condition": "Menu visible", "passed": True}
 
     hold_res = _tool_json(
-        await server.call_tool("iris_hold_key", {"key": "w", "duration_s": 0.4})
+        await server.call_tool("joe_hold_key", {"key": "w", "duration_s": 0.4})
     )
     assert hold_res["succeeded"] is True
     driver.hold_key.assert_awaited_once_with("w", 0.4)
 
-    launched = _tool_json(await server.call_tool("iris_launch_app", {"target": "calc.exe"}))
+    launched = _tool_json(await server.call_tool("joe_launch_app", {"target": "calc.exe"}))
     assert launched["pid"] == 1234
 
-    alive = _tool_json(await server.call_tool("iris_process_alive", {"process_name": "calc.exe"}))
+    alive = _tool_json(await server.call_tool("joe_process_alive", {"process_name": "calc.exe"}))
     assert alive == {"process_name": "calc.exe", "running": True}
 
     focused = _tool_json(
-        await server.call_tool("iris_focus_window", {"title_substring": "Calculator"})
+        await server.call_tool("joe_focus_window", {"title_substring": "Calculator"})
     )
     assert focused == {"query": "Calculator", "focused": True, "title": "Calculator"}
 
-    closed = _tool_json(await server.call_tool("iris_close_app", {"process_name": "calc.exe"}))
+    closed = _tool_json(await server.call_tool("joe_close_app", {"process_name": "calc.exe"}))
     assert closed == {"process_name": "calc.exe", "closed": True}
 
 

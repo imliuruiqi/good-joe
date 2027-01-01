@@ -15,11 +15,11 @@ from typing import Any
 
 import pytest
 
-from iris.core.config import DriverConfig, FailSafeConfig
-from iris.core.geometry import display_pixel_to_normalized
-from iris.core.types import PixelPoint, TraceEvent
-from iris.drivers.windows import WindowsDriver
-from iris.trace import LocalArtifactTracer
+from joe.core.config import DriverConfig, FailSafeConfig
+from joe.core.geometry import display_pixel_to_normalized
+from joe.core.types import PixelPoint, TraceEvent
+from joe.drivers.windows import WindowsDriver
+from joe.trace import LocalArtifactTracer
 
 _SANDBOX_APP_CODE = r"""
 import ctypes
@@ -34,7 +34,7 @@ except Exception:
     pass
 
 root = tk.Tk()
-root.title("Iris Sandbox Target")
+root.title("Joe Sandbox Target")
 root.geometry("480x260+320+240")
 root.attributes("-topmost", True)
 
@@ -46,7 +46,7 @@ def on_click() -> None:
 
 btn = tk.Button(
     root,
-    text="IRIS TARGET BUTTON",
+    text="JOE TARGET BUTTON",
     bg="#d93025",
     fg="white",
     font=("Segoe UI", 14, "bold"),
@@ -138,7 +138,7 @@ async def test_windows_driver_live_tkinter_sandbox(tmp_path: Path) -> None:
             TraceEvent(
                 step=1,
                 kind="click",
-                target="IRIS TARGET BUTTON",
+                target="JOE TARGET BUTTON",
                 point=btn_norm,
                 grounding_source="direct",
                 succeeded=True,
@@ -150,7 +150,7 @@ async def test_windows_driver_live_tkinter_sandbox(tmp_path: Path) -> None:
         # Click entry and type mixed Chinese + ASCII Unicode text
         await driver.click(entry_norm)
         await asyncio.sleep(0.1)
-        expected_text = "你好Iris2026!"
+        expected_text = "你好Joe2026!"
         await driver.type_text(expected_text)
         await asyncio.sleep(0.15)
 

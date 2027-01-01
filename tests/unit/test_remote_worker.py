@@ -1,4 +1,4 @@
-"""Unit tests for `iris worker` Starlette ASGI server and `RemoteWorkerDriver`."""
+"""Unit tests for `joe worker` Starlette ASGI server and `RemoteWorkerDriver`."""
 
 from __future__ import annotations
 
@@ -8,19 +8,19 @@ import httpx
 import pytest
 from typer.testing import CliRunner
 
-from iris.cli._options import resolve_session_kwargs
-from iris.cli.app import app as cli_app
-from iris.core.config import IrisConfig, RemoteDriverConfig
-from iris.core.errors import DriverError
-from iris.core.protocols import Driver
-from iris.core.types import NormalizedPoint, PixelPoint
-from iris.drivers import RemoteWorkerDriver, create_driver
-from iris.worker import create_worker_app
+from joe.cli._options import resolve_session_kwargs
+from joe.cli.app import app as cli_app
+from joe.core.config import JoeConfig, RemoteDriverConfig
+from joe.core.errors import DriverError
+from joe.core.protocols import Driver
+from joe.core.types import NormalizedPoint, PixelPoint
+from joe.drivers import RemoteWorkerDriver, create_driver
+from joe.worker import create_worker_app
 from tests.unit.conftest import DriverFactory, make_screenshot
 
 
 def test_remote_config_and_factory() -> None:
-    cfg = IrisConfig().with_overrides(
+    cfg = JoeConfig().with_overrides(
         driver_kind="remote",
         remote_url="http://192.168.1.50:8765",
         remote_token="top-secret-token",
@@ -161,18 +161,21 @@ def test_worker_imports_without_ai_or_mcp_deps() -> None:
         "            raise ModuleNotFoundError(f'Blocked optional dep: {name}')\n"
         "        return None\n"
         "sys.meta_path.insert(0, _Block())\n"
-        "import iris\n"
-        "from iris.drivers.linux import LinuxDriver\n"
-        "from iris.worker import create_worker_app\n"
-        "from iris.cli.app import app\n"
-        "assert iris.__version__ and LinuxDriver and create_worker_app and app\n"
+        "import joe\n"
+        "assert 'uvicorn' not in sys.modules and 'starlette' not in sys.modules\n"
+        "from joe.drivers.linux import LinuxDriver\n"
+        "from joe.worker import create_worker_app\n"
+        "from joe.cli.app import app\n"
+        "assert joe.__version__ and LinuxDriver and create_worker_app and app\n"
     )
     proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stderr or proc.stdout
 
-    # Lazy re-exports on top-level `iris` still resolve cleanly when full deps are installed.
-    import iris
+    # Lazy re-exports on top-level `joe` still resolve cleanly when full deps are installed.
+    import joe
 
-    assert iris.PydanticAIVisionProvider is not None
-    assert callable(iris.create_mcp_server)
-    assert callable(iris.run_mcp_server)
+    assert joe.PydanticAIVisionProvider is not None
+    assert callable(joe.create_mcp_server)
+    assert callable(joe.run_mcp_server)
+    assert callable(joe.create_worker_app)
+    assert callable(joe.run_worker_server)

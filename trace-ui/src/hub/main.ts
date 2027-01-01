@@ -5,18 +5,18 @@ import type { HubConfig, ReportPayload, RunListItem, TraceEvent } from "../share
 import { summarizeClientEvents } from "./summarize";
 
 interface LocalViewerMessage {
-  type: "IRIS_LOAD_LOCAL";
+  type: "JOE_LOAD_LOCAL";
   payload: ReportPayload;
   blobMap: Record<string, string>;
 }
 
 declare global {
   interface Window {
-    __IRIS_HUB_CONFIG__?: HubConfig;
+    __JOE_HUB_CONFIG__?: HubConfig;
   }
 }
 
-const HUB_CONFIG: HubConfig = window.__IRIS_HUB_CONFIG__ ?? {
+const HUB_CONFIG: HubConfig = window.__JOE_HUB_CONFIG__ ?? {
   trace_root: "",
   root_name: "",
   allow_index: true,
@@ -61,7 +61,7 @@ async function loadRuns(): Promise<void> {
     meta.textContent = `${runs.length}${runs.length === 1 ? " run" : " runs"}`;
     if (!runs.length) {
       mount.innerHTML =
-        '<div class="empty-box">No trace runs found under this directory.<br/><code class="mono">iris act "your goal" --trace-dir .iris_traces</code></div>';
+        '<div class="empty-box">No trace runs found under this directory.<br/><code class="mono">joe act "your goal" --trace-dir .joe_traces</code></div>';
       return;
     }
 
@@ -195,7 +195,7 @@ async function handleFileList(fileList: FileList | File[] | null): Promise<void>
     events,
     local_mode: true,
   };
-  pendingLocalMessage = { type: "IRIS_LOAD_LOCAL", payload, blobMap };
+  pendingLocalMessage = { type: "JOE_LOAD_LOCAL", payload, blobMap };
 
   const frame = document.getElementById("localViewerFrame") as HTMLIFrameElement | null;
   if (frame) {
@@ -255,9 +255,9 @@ function bootHub(): void {
     if (!e.data || typeof e.data !== "object") return;
     const msg = e.data as { type?: string };
     const frame = document.getElementById("localViewerFrame") as HTMLIFrameElement | null;
-    if (msg.type === "IRIS_VIEWER_READY" && pendingLocalMessage && frame?.contentWindow) {
+    if (msg.type === "JOE_VIEWER_READY" && pendingLocalMessage && frame?.contentWindow) {
       frame.contentWindow.postMessage(pendingLocalMessage, window.location.origin);
-    } else if (msg.type === "IRIS_BACK_TO_HUB" && frame) {
+    } else if (msg.type === "JOE_BACK_TO_HUB" && frame) {
       frame.hidden = true;
       frame.src = "about:blank";
       pendingLocalMessage = null;

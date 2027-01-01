@@ -16,12 +16,12 @@ from typing import Any
 import pytest
 from dotenv import load_dotenv
 
-from iris.core.config import DriverConfig, FailSafeConfig, IrisConfig
-from iris.drivers.windows import WindowsDriver
-from iris.engine import AsyncAgent
-from iris.grounders import MolmoPointHttpGrounder
-from iris.trace import LocalArtifactTracer
-from iris.vision import PydanticAIVisionProvider
+from joe.core.config import DriverConfig, FailSafeConfig, JoeConfig
+from joe.drivers.windows import WindowsDriver
+from joe.engine import AsyncAgent
+from joe.grounders import MolmoPointHttpGrounder
+from joe.trace import LocalArtifactTracer
+from joe.vision import PydanticAIVisionProvider
 
 _ACT_SANDBOX_APP = r"""
 import ctypes
@@ -36,7 +36,7 @@ except Exception:
     pass
 
 root = tk.Tk()
-root.title("Iris Dual-Model Act Sandbox")
+root.title("Joe Dual-Model Act Sandbox")
 root.geometry("+260+160")
 root.minsize(640, 520)
 root.configure(bg="#ffffff")
@@ -46,7 +46,7 @@ state = {"submitted": False, "text": ""}
 
 title = tk.Label(
     root,
-    text="Iris Project Registration",
+    text="Joe Project Registration",
     font=("Segoe UI", 18, "bold"),
     bg="#ffffff",
     fg="#111827",
@@ -128,9 +128,9 @@ root.destroy()
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows-only live dual-model act() test")
 async def test_live_dual_model_act_completes_multistep_form(tmp_path: Path) -> None:
     load_dotenv()
-    cfg = IrisConfig()
+    cfg = JoeConfig()
     if not cfg.vision_model:
-        pytest.skip("IRIS_VISION_MODEL is not configured")
+        pytest.skip("JOE_VISION_MODEL is not configured")
 
     grounder = MolmoPointHttpGrounder(base_url=cfg.molmo_url, max_image_size=1024)
     if not await grounder.health_check():
@@ -143,7 +143,7 @@ async def test_live_dual_model_act_completes_multistep_form(tmp_path: Path) -> N
         )
     )
     vision = PydanticAIVisionProvider(cfg.vision_model, max_image_size=1280)
-    trace_root = Path(os.environ.get("IRIS_TRACE_DIR", str(tmp_path / "traces")))
+    trace_root = Path(os.environ.get("JOE_TRACE_DIR", str(tmp_path / "traces")))
     tracer = LocalArtifactTracer(trace_root, run_name="live_act_e2e")
     agent = AsyncAgent(driver, grounder=grounder, vision=vision, tracer=tracer, config=cfg)
 
@@ -162,9 +162,9 @@ async def test_live_dual_model_act_completes_multistep_form(tmp_path: Path) -> N
         assert ready_bytes, "Act sandbox window did not start"
 
         goal = (
-            "In the 'Iris Dual-Model Act Sandbox' window, type 'Iris2026' into the "
+            "In the 'Joe Dual-Model Act Sandbox' window, type 'Joe2026' into the "
             "'Project Name' text input box, then click the red 'SUBMIT FORM' button, "
-            "and finish once the green 'CONFIRMED: Iris2026' banner is displayed."
+            "and finish once the green 'CONFIRMED: Joe2026' banner is displayed."
         )
         task_res = await agent.act(goal, max_steps=6)
 
@@ -175,7 +175,7 @@ async def test_live_dual_model_act_completes_multistep_form(tmp_path: Path) -> N
 
         assert task_res.succeeded is True, f"act() failed: {task_res.summary}"
         assert app_state["submitted"] is True, f"Form was not submitted: {app_state}"
-        assert app_state["text"] == "Iris2026", f"Unexpected text: {app_state}"
+        assert app_state["text"] == "Joe2026", f"Unexpected text: {app_state}"
         assert tracer.events_path.exists()
     finally:
         if proc.returncode is None:

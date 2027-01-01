@@ -1,4 +1,4 @@
-"""Unit tests for the agentless RDPDriver (`src/iris/drivers/rdp.py`)."""
+"""Unit tests for the agentless RDPDriver (`src/joe/drivers/rdp.py`)."""
 
 from __future__ import annotations
 
@@ -8,12 +8,12 @@ from unittest.mock import AsyncMock
 import pytest
 from PIL import Image
 
-from iris.core.config import DriverConfig, IrisConfig, RdpConfig
-from iris.core.errors import DriverError
-from iris.core.protocols import Driver
-from iris.core.types import NormalizedPoint
-from iris.drivers import create_driver
-from iris.drivers.rdp import RDPDriver, _disable_ffmpeg_streaming, resolve_rdp_key
+from joe.core.config import DriverConfig, JoeConfig, RdpConfig
+from joe.core.errors import DriverError
+from joe.core.protocols import Driver
+from joe.core.types import NormalizedPoint
+from joe.drivers import create_driver
+from joe.drivers.rdp import RDPDriver, _disable_ffmpeg_streaming, resolve_rdp_key
 
 
 class _FakeDisplay:
@@ -92,17 +92,17 @@ def test_resolve_rdp_key_aliases() -> None:
 
 
 def test_rdp_config_hides_password_and_overrides() -> None:
-    cfg = IrisConfig().with_overrides(
+    cfg = JoeConfig().with_overrides(
         driver_kind="rdp",
         rdp_host="10.0.0.5",
         rdp_port=3390,
-        rdp_username="iris",
+        rdp_username="joe",
         rdp_password="super-secret-value",
     )
     assert cfg.driver_kind == "rdp"
     assert cfg.rdp.host == "10.0.0.5"
     assert cfg.rdp.port == 3390
-    assert cfg.rdp.username == "iris"
+    assert cfg.rdp.username == "joe"
     assert cfg.rdp.password == "super-secret-value"
     assert "super-secret-value" not in repr(cfg.rdp)
 
@@ -124,7 +124,7 @@ async def test_rdp_driver_actions_and_chinese_text() -> None:
     fake = _FakeRdpClient(width=1000, height=500)
     rdp_cfg = RdpConfig(
         host="127.0.0.1",
-        username="iris",
+        username="joe",
         password="pw",
         width=1000,
         height=500,
@@ -178,7 +178,7 @@ async def test_rdp_driver_releases_modifiers_on_chord_failure() -> None:
     fake = _FakeRdpClient()
     fake.fail_on_key = "r"
     drv = RDPDriver(
-        RdpConfig(host="127.0.0.1", username="iris", password="pw", initial_frame_wait_s=0.0),
+        RdpConfig(host="127.0.0.1", username="joe", password="pw", initial_frame_wait_s=0.0),
         config=DriverConfig(post_action_delay_s=0.0),
         client=fake,
     )
@@ -210,16 +210,16 @@ async def test_rdp_driver_validation_errors(monkeypatch: pytest.MonkeyPatch) -> 
         await drv2.screenshot()
 
 
-def test_sync_iris_closes_async_rdp_driver_cleanly() -> None:
-    from iris.engine.sync import Iris
+def test_sync_joe_closes_async_rdp_driver_cleanly() -> None:
+    from joe.engine.sync import Joe
 
     fake = _FakeRdpClient(width=800, height=600)
     drv = RDPDriver(
-        RdpConfig(host="127.0.0.1", username="iris", password="pw", initial_frame_wait_s=0.0),
+        RdpConfig(host="127.0.0.1", username="joe", password="pw", initial_frame_wait_s=0.0),
         config=DriverConfig(post_action_delay_s=0.0),
         client=fake,
     )
-    with Iris(driver=drv) as client:
+    with Joe(driver=drv) as client:
         shot = client.screenshot()
         assert shot.width == 800
         assert shot.height == 600

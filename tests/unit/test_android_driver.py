@@ -10,11 +10,11 @@ import pytest
 from PIL import Image
 from pytest_mock import MockerFixture
 
-from iris.core.config import DriverConfig
-from iris.core.errors import DriverError
-from iris.core.protocols import Driver
-from iris.core.types import NormalizedPoint, PixelPoint
-from iris.drivers import (
+from joe.core.config import DriverConfig
+from joe.core.errors import DriverError
+from joe.core.protocols import Driver
+from joe.core.types import NormalizedPoint, PixelPoint
+from joe.drivers import (
     AndroidDriver,
     create_driver,
     escape_adb_input_text,
@@ -85,7 +85,7 @@ def test_create_driver_android_implements_protocol() -> None:
 
 
 def test_android_driver_auto_serial_errors(mocker: MockerFixture) -> None:
-    mocker.patch("iris.drivers.android.list_adb_devices", return_value=[])
+    mocker.patch("joe.drivers.android.list_adb_devices", return_value=[])
     drv = AndroidDriver()
     with pytest.raises(DriverError, match="No Android devices connected"):
         _ = drv.serial
@@ -93,7 +93,7 @@ def test_android_driver_auto_serial_errors(mocker: MockerFixture) -> None:
     mock_devices = parse_adb_devices(
         "List of devices attached\nemulator-5554 device\nemulator-5556 device\n"
     )
-    mocker.patch("iris.drivers.android.list_adb_devices", return_value=mock_devices)
+    mocker.patch("joe.drivers.android.list_adb_devices", return_value=mock_devices)
     drv_multi = AndroidDriver()
     with pytest.raises(DriverError, match="Multiple Android devices"):
         _ = drv_multi.serial
@@ -170,15 +170,15 @@ async def test_android_driver_click_drag_scroll_type_press(mocker: MockerFixture
 
     # ASCII type_text with newline
     run_mock.reset_mock()
-    await drv.type_text("hello iris\nworld")
-    assert run_mock.await_args_list[0].args == ("shell", "input", "text", "hello%siris")
+    await drv.type_text("hello joe\nworld")
+    assert run_mock.await_args_list[0].args == ("shell", "input", "text", "hello%sjoe")
     assert run_mock.await_args_list[1].args == ("shell", "input", "keyevent", "KEYCODE_ENTER")
     assert run_mock.await_args_list[2].args == ("shell", "input", "text", "world")
 
     # Unicode / Chinese type_text -> ADBKeyboard ADB_INPUT_B64 broadcast
     run_mock.reset_mock()
-    await drv.type_text("你好Iris")
-    expected_b64 = base64.b64encode("你好Iris".encode()).decode("ascii")
+    await drv.type_text("你好Joe")
+    expected_b64 = base64.b64encode("你好Joe".encode()).decode("ascii")
     run_mock.assert_awaited_once_with(
         "shell", "am", "broadcast", "-a", "ADB_INPUT_B64", "--es", "msg", expected_b64
     )

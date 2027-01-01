@@ -6,16 +6,16 @@ from pathlib import Path
 
 import pytest
 
-from iris.cache import (
+from joe.cache import (
     LocalExperienceStore,
     NoOpExperienceStore,
     compute_goal_similarity,
     format_experiences_for_prompt,
 )
-from iris.core.config import IrisConfig
-from iris.core.protocols import ExperienceStore
-from iris.core.types import ExperienceRecord, ExperienceStep, NormalizedPoint, PlannedAction
-from iris.engine.agent import AsyncAgent
+from joe.core.config import JoeConfig
+from joe.core.protocols import ExperienceStore
+from joe.core.types import ExperienceRecord, ExperienceStep, NormalizedPoint, PlannedAction
+from joe.engine.agent import AsyncAgent
 from tests.unit.conftest import DriverFactory, GrounderFactory, VisionFactory, make_screenshot
 
 
@@ -101,7 +101,7 @@ async def test_agent_act_stores_and_reuses_experience_memory(
         driver=driver,
         grounder=grounder,
         vision=vision,
-        config=IrisConfig(experience_dir=exp_dir),
+        config=JoeConfig(experience_dir=exp_dir),
     )
     res1 = await agent1.act("Open Settings and tap Battery", max_steps=4)
     assert res1.succeeded is True
@@ -114,7 +114,7 @@ async def test_agent_act_stores_and_reuses_experience_memory(
         driver=driver,
         grounder=grounder,
         vision=vision2,
-        config=IrisConfig(experience_dir=exp_dir),
+        config=JoeConfig(experience_dir=exp_dir),
     )
     res2 = await agent2.act("Open Android Settings Battery page", max_steps=3)
     assert res2.succeeded is True

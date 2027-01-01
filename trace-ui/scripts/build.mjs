@@ -6,7 +6,7 @@ import { viteSingleFile } from "vite-plugin-singlefile";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
-const outTargetDir = path.resolve(rootDir, "..", "src", "iris", "trace");
+const outTargetDir = path.resolve(rootDir, "..", "src", "joe", "trace");
 
 const entries = [
   { input: "report.html", output: "_report_template.html" },

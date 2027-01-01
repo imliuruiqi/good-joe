@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Iris Trace Viewer — __RUN_NAME__</title>
+<title>Joe Trace Viewer — __RUN_NAME__</title>
 <script>
 (function() {
   try {
-    var saved = localStorage.getItem('iris-trace-theme');
+    var saved = localStorage.getItem('joe-trace-theme');
     if (saved === 'dark' || saved === 'light') {
       document.documentElement.setAttribute('data-theme', saved);
     } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
@@ -15,7 +15,7 @@
     }
   } catch (e) {}
 })();
-window.__IRIS_EMBEDDED_REPORT__ = __REPORT_JSON__;
+window.__JOE_EMBEDDED_REPORT__ = __REPORT_JSON__;
 </script>
 </head>
 <body>
@@ -31,7 +31,7 @@ window.__IRIS_EMBEDDED_REPORT__ = __REPORT_JSON__;
         <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.6" opacity="0.82"/>
         <circle cx="12" cy="12" r="3" fill="var(--accent)"/>
       </svg>
-      <span>Iris <span class="sub">Trace</span></span>
+      <span>Joe <span class="sub">Trace</span></span>
     </div>
     <span class="sep-v" aria-hidden="true"></span>
     <div id="runSwitcherMount"></div>

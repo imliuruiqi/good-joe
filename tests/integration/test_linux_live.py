@@ -15,9 +15,9 @@ from pathlib import Path
 
 import pytest
 
-from iris.core.types import NormalizedPoint
-from iris.drivers.linux import LinuxDriver
-from iris.engine.diff import compare_screenshots
+from joe.core.types import NormalizedPoint
+from joe.drivers.linux import LinuxDriver
+from joe.engine.diff import compare_screenshots
 
 _TK_FORM = """
 import json, sys, tkinter as tk
@@ -62,7 +62,7 @@ async def test_linux_driver_live_click_and_chinese_input() -> None:
         before = await drv.screenshot()
         await drv.click(NormalizedPoint(x=0.5, y=0.35))
         await drv.wait(0.2)
-        expected = "Iris Linux 2026 中文测试"
+        expected = "Joe Linux 2026 中文测试"
         await drv.type_text(expected)
         await drv.wait(0.3)
         await drv.click(NormalizedPoint(x=0.5, y=0.507))

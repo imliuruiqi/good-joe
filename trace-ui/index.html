@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Iris Trace Hub</title>
+<title>Joe Trace Hub</title>
 <script>
 (function() {
   try {
-    var saved = localStorage.getItem('iris-trace-theme');
+    var saved = localStorage.getItem('joe-trace-theme');
     if (saved === 'dark' || saved === 'light') {
       document.documentElement.setAttribute('data-theme', saved);
     } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
@@ -15,7 +15,7 @@
     }
   } catch (e) {}
 })();
-window.__IRIS_HUB_CONFIG__ = __HUB_CONFIG_JSON__;
+window.__JOE_HUB_CONFIG__ = __HUB_CONFIG_JSON__;
 </script>
 </head>
 <body>
@@ -27,7 +27,7 @@ window.__IRIS_HUB_CONFIG__ = __HUB_CONFIG_JSON__;
           <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.6" opacity="0.82"/>
           <circle cx="12" cy="12" r="3" fill="var(--accent)"/>
         </svg>
-        <span>Iris <span class="sub">Trace Hub</span></span>
+        <span>Joe <span class="sub">Trace Hub</span></span>
       </div>
       <span class="sep-v" aria-hidden="true"></span>
       <span class="root-path mono" id="rootPath"></span>
@@ -75,7 +75,7 @@ window.__IRIS_HUB_CONFIG__ = __HUB_CONFIG_JSON__;
   </main>
 </div>
 
-<iframe id="localViewerFrame" class="viewer-frame" hidden title="Local Iris Trace Viewer"></iframe>
+<iframe id="localViewerFrame" class="viewer-frame" hidden title="Local Joe Trace Viewer"></iframe>
 
 <script type="module" src="/src/hub/main.ts"></script>
 </body>

@@ -1,7 +1,7 @@
 """Opt-in live integration test: Windows host -> Hyper-V Ubuntu GNOME Desktop worker.
 
 Run explicitly on a Windows Pro/Enterprise host with a prepared Ubuntu Hyper-V VM
-running `iris worker --host 0.0.0.0 --port 8765 --token ubuntu-live`:
+running `joe worker --host 0.0.0.0 --port 8765 --token ubuntu-live`:
     uv run pytest tests/integration/test_hyperv_ubuntu_live.py -m integration -v -s
 """
 
@@ -11,19 +11,19 @@ import os
 
 import pytest
 
-from iris.core.config import RemoteDriverConfig
-from iris.core.types import NormalizedPoint
-from iris.drivers.remote import RemoteWorkerDriver
-from iris.machines.hyperv import HyperVMachineProvider
+from joe.core.config import RemoteDriverConfig
+from joe.core.types import NormalizedPoint
+from joe.drivers.remote import RemoteWorkerDriver
+from joe.machines.hyperv import HyperVMachineProvider
 
 
 @pytest.mark.integration
 @pytest.mark.asyncio
 async def test_hyperv_ubuntu_gnome_remote_worker_live() -> None:
-    vm_name = os.environ.get("IRIS_TEST_UBUNTU_VM", "iris-ubuntu-poc")
-    worker_port = int(os.environ.get("IRIS_TEST_UBUNTU_WORKER_PORT", "8765"))
-    worker_token = os.environ.get("IRIS_TEST_UBUNTU_WORKER_TOKEN", "ubuntu-live")
-    snapshot_name = os.environ.get("IRIS_TEST_UBUNTU_SNAPSHOT", "clean-base")
+    vm_name = os.environ.get("JOE_TEST_UBUNTU_VM", "joe-ubuntu-poc")
+    worker_port = int(os.environ.get("JOE_TEST_UBUNTU_WORKER_PORT", "8765"))
+    worker_token = os.environ.get("JOE_TEST_UBUNTU_WORKER_TOKEN", "ubuntu-live")
+    snapshot_name = os.environ.get("JOE_TEST_UBUNTU_SNAPSHOT", "clean-base")
 
     provider = HyperVMachineProvider()
     perm = await provider.check_permissions()

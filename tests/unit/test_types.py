@@ -6,7 +6,7 @@ import pytest
 from PIL import Image
 from pydantic import ValidationError
 
-from iris.core.types import NormalizedBox, NormalizedPoint, Screenshot
+from joe.core.types import NormalizedBox, NormalizedPoint, Screenshot
 
 
 def test_normalized_point_validation() -> None:

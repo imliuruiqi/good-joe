@@ -9,17 +9,17 @@ import pytest
 from pydantic import BaseModel
 from typer.testing import CliRunner
 
-from iris.cache import VisualPatchCache
-from iris.cli.app import app as cli_app
-from iris.core.errors import (
+from joe.cache import VisualPatchCache
+from joe.cli.app import app as cli_app
+from joe.core.errors import (
     ActionDeniedError,
     ExpectationFailedError,
     GroundingError,
     VisionError,
 )
-from iris.core.types import NormalizedPoint
-from iris.engine import AsyncPrimitives, Iris, compare_screenshots, parse_key_chord
-from iris.grounders import CachingGrounder
+from joe.core.types import NormalizedPoint
+from joe.engine import AsyncPrimitives, Joe, compare_screenshots, parse_key_chord
+from joe.grounders import CachingGrounder
 from tests.unit.conftest import DriverFactory, GrounderFactory, VisionFactory, make_screenshot
 
 
@@ -133,12 +133,12 @@ async def test_primitives_see_extract_expect_wait_for_and_confirmation_hook(
         await failing_engine.expect("Missing banner")
 
 
-def test_sync_iris_facade_works_outside_event_loop(
+def test_sync_joe_facade_works_outside_event_loop(
     make_driver: DriverFactory,
     make_grounder: GrounderFactory,
     make_vision: VisionFactory,
 ) -> None:
-    client = Iris(
+    client = Joe(
         driver=make_driver(),
         grounder=make_grounder(NormalizedPoint(x=0.25, y=0.75)),
         vision=make_vision(see_values=[True]),
@@ -161,8 +161,8 @@ def test_cli_vision_command_errors_cleanly_without_model(
     tmp_path: Path,
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("IRIS_VISION_MODEL", raising=False)
+    monkeypatch.delenv("JOE_VISION_MODEL", raising=False)
     runner = CliRunner()
     result = runner.invoke(cli_app, ["see", "Login button visible"])
     assert result.exit_code == 2
-    assert "IRIS_VISION_MODEL" in result.output
+    assert "JOE_VISION_MODEL" in result.output

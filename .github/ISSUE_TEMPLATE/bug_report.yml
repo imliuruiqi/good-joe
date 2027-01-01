@@ -34,4 +34,4 @@ body:
     id: logs
     attributes:
       label: Logs / Trace Output
-      description: Paste any relevant traceback, `iris doctor --json` output, or trace details (remove API keys first).
+      description: Paste any relevant traceback, `joe doctor --json` output, or trace details (remove API keys first).

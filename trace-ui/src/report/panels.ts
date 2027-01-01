@@ -121,7 +121,7 @@ export function toggleTelemetry(onRefit: () => void): void {
 export function onBackToHub(e: MouseEvent): void {
   if (store.localMode && window.parent && window.parent !== window) {
     e.preventDefault();
-    window.parent.postMessage({ type: "IRIS_BACK_TO_HUB" }, window.location.origin);
+    window.parent.postMessage({ type: "JOE_BACK_TO_HUB" }, window.location.origin);
   }
 }
 
@@ -250,7 +250,7 @@ export async function switchRun(runName: string, onRenderAll: () => void): Promi
     store.report = payload;
     store.activeRunName = payload.run_name || runName;
     store.useServerPaths = true;
-    document.title = `Iris Trace Viewer — ${store.activeRunName}`;
+    document.title = `Joe Trace Viewer — ${store.activeRunName}`;
     try {
       window.history.replaceState(
         null,

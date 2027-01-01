@@ -37,6 +37,30 @@ jobs:
       - name: Unit tests (pytest)
         run: uv run pytest -m "not integration" -q
 
+  dist-smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Build wheel and sdist
+        run: uv build --clear
+
+      - name: Verify clean zero-PyTorch wheel & sdist install
+        run: uv run --no-project --python 3.12 python scripts/verify_dist.py --skip-live-desktop
+
   trace-ui:
     runs-on: ubuntu-latest
     steps:
@@ -60,4 +84,4 @@ jobs:
         run: npm --prefix trace-ui run build
 
       - name: Verify compiled templates are up to date
-        run: git diff --exit-code src/iris/trace/_report_template.html src/iris/trace/_index_template.html
+        run: git diff --exit-code src/joe/trace/_report_template.html src/joe/trace/_index_template.html

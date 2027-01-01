@@ -8,11 +8,11 @@ import httpx
 import pytest
 from PIL import Image
 
-from iris.core.errors import GroundingError
-from iris.core.protocols import Grounder
-from iris.core.types import Screenshot
-from iris.grounders import OpenAIVisionGrounder
-from iris.grounders.openai_vision import parse_grounding_xy
+from joe.core.errors import GroundingError
+from joe.core.protocols import Grounder
+from joe.core.types import Screenshot
+from joe.grounders import OpenAIVisionGrounder
+from joe.grounders.openai_vision import parse_grounding_xy
 
 
 def test_parse_grounding_xy_variants() -> None:

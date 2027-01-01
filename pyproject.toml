@@ -3,12 +3,15 @@ requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
-name = "iris"
+name = "good-joe"
 version = "0.1.0"
-description = "Pure-vision, AI-native, local-first, cross-platform GUI automation framework."
+description = "More human than human — pure-vision, local-first, cross-platform GUI hand-eye & visual QA engine."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
+authors = [
+    { name = "imliuruiqi", email = "imliuruiqi@gmail.com" },
+]
 requires-python = ">=3.12"
 keywords = [
     "gui-automation",
@@ -43,7 +46,9 @@ dependencies = [
     "pydantic-ai>=0.1.0",
     "pydantic-settings>=2.7.0",
     "python-dotenv>=1.0.0",
+    "starlette>=0.40.0",
     "typer>=0.15.0",
+    "uvicorn>=0.34.0",
 ]
 
 [project.optional-dependencies]
@@ -58,14 +63,19 @@ molmo-local = [
     "torch>=2.7.0",
     "torchvision>=0.22.0",
     "transformers==4.57.1",
-    "uvicorn>=0.34.0",
 ]
 
+[project.urls]
+Homepage = "https://github.com/imliuruiqi/good-joe"
+Repository = "https://github.com/imliuruiqi/good-joe"
+Issues = "https://github.com/imliuruiqi/good-joe/issues"
+Changelog = "https://github.com/imliuruiqi/good-joe/blob/main/CHANGELOG.md"
+
 [project.scripts]
-iris = "iris.cli.app:app"
+joe = "joe.cli.app:app"
 
 [project.entry-points.pytest11]
-iris = "iris.testing.pytest_plugin"
+joe = "joe.testing.pytest_plugin"
 
 [dependency-groups]
 dev = [
@@ -92,9 +102,9 @@ torchvision = [
 
 [tool.hatch.build.targets.sdist]
 include = [
-    "/src/iris",
-    "/skills/iris-gui",
-    "/skills/iris-sdk",
+    "/src/joe",
+    "/skills/joe-gui",
+    "/skills/joe-sdk",
     "/README.md",
     "/LICENSE",
     "/CHANGELOG.md",
@@ -102,11 +112,11 @@ include = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/iris"]
+packages = ["src/joe"]
 
 [tool.hatch.build.targets.wheel.force-include]
-"skills/iris-gui" = "iris/_bundled_skills/iris-gui"
-"skills/iris-sdk" = "iris/_bundled_skills/iris-sdk"
+"skills/joe-gui" = "joe/_bundled_skills/joe-gui"
+"skills/joe-sdk" = "joe/_bundled_skills/joe-sdk"
 
 [tool.mypy]
 python_version = "3.12"
@@ -132,7 +142,7 @@ module = [
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
-module = ["iris.serving.molmo_backend"]
+module = ["joe.serving.molmo_backend"]
 disallow_untyped_calls = false
 
 [tool.pydantic-mypy]

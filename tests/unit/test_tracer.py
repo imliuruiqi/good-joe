@@ -13,9 +13,9 @@ import pytest
 from PIL import Image
 from typer.testing import CliRunner
 
-from iris.cli.app import app as cli_app
-from iris.core.protocols import Tracer
-from iris.core.types import (
+from joe.cli.app import app as cli_app
+from joe.core.protocols import Tracer
+from joe.core.types import (
     BatchInfo,
     NormalizedBox,
     NormalizedPoint,
@@ -26,7 +26,7 @@ from iris.core.types import (
     TokenUsage,
     TraceEvent,
 )
-from iris.trace import (
+from joe.trace import (
     LocalArtifactTracer,
     NoOpTracer,
     annotate_screenshot,
@@ -119,17 +119,17 @@ async def test_local_artifact_tracer_writes_jsonl_png_html_and_markdown(tmp_path
     assert "Single-Model viable" in summary["drift_recommendation"]
 
     html = generate_trace_report(tracer.run_dir).read_text(encoding="utf-8")
-    assert "Iris Trace Viewer" in html
+    assert "Joe Trace Viewer" in html
     assert "Submit button" in html
     assert "data-theme" in html
     assert "localStorage" in html
-    assert "iris-trace-theme" in html
+    assert "joe-trace-theme" in html
     assert "compareHandle" in html
     assert "/api/runs" in html
     assert "Planner accurate" in html
 
     md = generate_markdown_summary(tracer.run_dir).read_text(encoding="utf-8")
-    assert "# Iris Trace Summary — `unit_run`" in md
+    assert "# Joe Trace Summary — `unit_run`" in md
     assert "## Executive KPIs" in md
     assert "## Step Timeline" in md
     assert "![Step 1 annotated](step_0001_click.png)" in md
@@ -151,8 +151,8 @@ async def test_local_artifact_tracer_writes_jsonl_png_html_and_markdown(tmp_path
 
 
 def test_report_template_has_zero_external_cdn_dependencies() -> None:
-    template_path = Path("src/iris/trace/_report_template.html")
-    index_path = Path("src/iris/trace/_index_template.html")
+    template_path = Path("src/joe/trace/_report_template.html")
+    index_path = Path("src/joe/trace/_index_template.html")
     content = template_path.read_text(encoding="utf-8")
     index_content = index_path.read_text(encoding="utf-8")
 
@@ -175,7 +175,7 @@ def test_report_template_has_zero_external_cdn_dependencies() -> None:
     assert "zoomSmart" in content
     assert "toggleSmartFocus" in content
     assert "handleStageWheel" in content
-    assert "iris-trace-prefs-v1" in content
+    assert "joe-trace-prefs-v1" in content
     assert "preferredTab" in content
     assert "preferredMarkers" in content
     assert "preferredZoomMode" in content
@@ -197,7 +197,7 @@ def test_report_template_has_zero_external_cdn_dependencies() -> None:
     assert "Diagnostics &amp; Raw" in content
     assert "loupeBox" in content
     assert "loupeMagLabel" in content
-    assert "IRIS_LOAD_LOCAL" in content
+    assert "JOE_LOAD_LOCAL" in content
 
     # Retained P0/P1/P2 invariants
     assert "pin-executed" in content
@@ -224,7 +224,7 @@ def test_report_template_has_zero_external_cdn_dependencies() -> None:
     # Hub index local loader invariants
     assert "webkitdirectory" in index_content
     assert "Open trace.jsonl" in index_content
-    assert "IRIS_VIEWER_READY" in index_content
+    assert "JOE_VIEWER_READY" in index_content
 
 
 def test_summarize_trace_drift_recommendations_and_empty_run(tmp_path: Path) -> None:
@@ -294,8 +294,8 @@ def test_callsite_instrumentation_roundtrip_and_cli_targets(tmp_path: Path) -> N
         kind="type_text",
         invocation_id="call_0001",
         api="agent.act",
-        goal="Submit form with Iris2026",
-        action_args={"text": "Iris2026"},
+        goal="Submit form with Joe2026",
+        action_args={"text": "Joe2026"},
         source=src_loc,
         target="Project Name input",
         diff_ratio=0.1425,
@@ -307,19 +307,19 @@ def test_callsite_instrumentation_roundtrip_and_cli_targets(tmp_path: Path) -> N
 
     summary = summarize_trace(load_trace_events(run_dir))
     assert summary["primary_api"] == "agent.act"
-    assert summary["primary_goal"] == "Submit form with Iris2026"
+    assert summary["primary_goal"] == "Submit form with Joe2026"
     assert summary["primary_source"] == "tests/integration/test_act_live.py:169"
 
     md = generate_markdown_summary(run_dir).read_text(encoding="utf-8")
     assert "`agent.act`" in md
     assert "`tests/integration/test_act_live.py:169`" in md
-    assert 'text="Iris2026"' in md
+    assert 'text="Joe2026"' in md
     assert "14.25%" in md
 
     html = generate_trace_report(run_dir).read_text(encoding="utf-8")
     assert "test_act_live.py" in html
     assert "call_0001" in html
-    assert "Iris2026" in html
+    assert "Joe2026" in html
 
     runner = CliRunner()
     # Passing a trace.jsonl file directly works
@@ -369,7 +369,7 @@ def test_trace_http_server_apis_static_files_and_port_fallback(tmp_path: Path) -
             assert resp.status == 200
             assert "text/html" in resp.headers.get("Content-Type", "")
             hub_html = resp.read().decode("utf-8")
-            assert "Iris Trace Hub" in hub_html
+            assert "Joe Trace Hub" in hub_html
             assert "\"allow_index\": true" in hub_html
 
         # GET /_viewer returns blank viewer shell for client-side local loading
@@ -426,7 +426,7 @@ def test_trace_http_server_apis_static_files_and_port_fallback(tmp_path: Path) -
             assert resp.status == 200
             assert "text/html" in resp.headers.get("Content-Type", "")
             assert resp.headers.get("Cache-Control") == "no-store"
-            assert b"Iris Trace Viewer" in resp.read()
+            assert b"Joe Trace Viewer" in resp.read()
 
         with urllib.request.urlopen(f"{base}/run_alpha/step_0001_click.png") as resp:
             assert resp.status == 200
@@ -499,14 +499,14 @@ def test_annotate_screenshot_uses_floating_corner_pill_for_hidpi() -> None:
 def test_batch_action_sequence_summary_and_report(tmp_path: Path) -> None:
     run_dir = tmp_path / "batch_run"
     run_dir.mkdir()
-    planned = ['click: Search box', 'type_text: "iris"', 'press: enter']
+    planned = ['click: Search box', 'type_text: "joe"', 'press: enter']
     events = [
         TraceEvent(
             step=1,
             kind="click",
             invocation_id="call_0001",
             api="agent.act",
-            goal="Search iris",
+            goal="Search joe",
             batch=BatchInfo(id="call_0001:p1", index=0, size=3, planned_actions=planned),
             target="Search box",
             point=NormalizedPoint(x=0.3, y=0.2),
@@ -519,9 +519,9 @@ def test_batch_action_sequence_summary_and_report(tmp_path: Path) -> None:
             kind="type_text",
             invocation_id="call_0001",
             api="agent.act",
-            goal="Search iris",
+            goal="Search joe",
             batch=BatchInfo(id="call_0001:p1", index=1, size=3, planned_actions=planned),
-            action_args={"text": "iris"},
+            action_args={"text": "joe"},
             point=NormalizedPoint(x=0.3, y=0.2),
             succeeded=True,
             timings=StepTimings(plan_ms=0.0, act_ms=25.0, total_ms=25.0),
@@ -531,7 +531,7 @@ def test_batch_action_sequence_summary_and_report(tmp_path: Path) -> None:
             kind="press",
             invocation_id="call_0001",
             api="agent.act",
-            goal="Search iris",
+            goal="Search joe",
             batch=BatchInfo(id="call_0001:p1", index=2, size=3, planned_actions=planned),
             action_args={"keys": ["enter"]},
             succeeded=True,
@@ -542,7 +542,7 @@ def test_batch_action_sequence_summary_and_report(tmp_path: Path) -> None:
             kind="finish",
             invocation_id="call_0001",
             api="agent.act",
-            goal="Search iris",
+            goal="Search joe",
             succeeded=True,
             timings=StepTimings(plan_ms=600.0, total_ms=600.0),
         ),

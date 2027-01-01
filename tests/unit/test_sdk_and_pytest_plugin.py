@@ -1,4 +1,4 @@
-"""Unit tests for the ergonomic SDK (`iris.open`, `.expect()`, `agent.app`, `iris.testing`)."""
+"""Unit tests for the ergonomic SDK (`joe.open`, `.expect()`, `agent.app`, `joe.testing`)."""
 
 from __future__ import annotations
 
@@ -8,11 +8,11 @@ import pytest
 from pydantic import BaseModel
 from pytest_mock import MockerFixture
 
-import iris
-from iris.core.errors import ExpectationFailedError
-from iris.core.types import ActionResult, PlannedAction
-from iris.testing import FakeDriver, FakeVisionProvider, fake_agent
-from iris.testing.pytest_plugin import (
+import joe
+from joe.core.errors import ExpectationFailedError
+from joe.core.types import ActionResult, PlannedAction
+from joe.testing import FakeDriver, FakeVisionProvider, fake_agent
+from joe.testing.pytest_plugin import (
     _render_suite_html,
     _render_suite_markdown,
     _SuiteTestRecord,
@@ -69,13 +69,13 @@ def test_agent_app_context_manager_waits_focuses_and_cleans_up_on_error(
     mocker: MockerFixture,
 ) -> None:
     launch_mock = mocker.patch(
-        "iris.engine.sync.launch_app",
+        "joe.engine.sync.launch_app",
         return_value={"launched": "calc.exe", "method": "process", "pid": 123},
     )
-    mocker.patch("iris.engine.sync.get_window_rect", return_value=(0, 0, 400, 500))
-    mocker.patch("iris.engine.sync.is_process_running", return_value=True)
-    focus_mock = mocker.patch("iris.engine.sync.focus_window", return_value="Calculator")
-    close_mock = mocker.patch("iris.engine.sync.close_process", return_value=True)
+    mocker.patch("joe.engine.sync.get_window_rect", return_value=(0, 0, 400, 500))
+    mocker.patch("joe.engine.sync.is_process_running", return_value=True)
+    focus_mock = mocker.patch("joe.engine.sync.focus_window", return_value="Calculator")
+    close_mock = mocker.patch("joe.engine.sync.close_process", return_value=True)
 
     with (
         fake_agent() as agent,
@@ -90,8 +90,8 @@ def test_agent_app_context_manager_waits_focuses_and_cleans_up_on_error(
 
 
 def test_agent_constructor_run_name_and_trace_dir(tmp_path: Path) -> None:
-    assert iris.Iris is iris.Agent
-    with iris.Iris(
+    assert joe.Joe is joe.Agent
+    with joe.Joe(
         run_name="sdk_test_run",
         driver=FakeDriver(),
         use_grounder=False,
@@ -122,7 +122,7 @@ def test_suite_report_html_and_markdown_renderers() -> None:
         ),
     ]
     html_out = _render_suite_html(records)
-    assert "Iris Pytest Suite Report" in html_out
+    assert "Joe Pytest Suite Report" in html_out
     assert "run_fail/report.html" in html_out
     assert "3,600" in html_out
 

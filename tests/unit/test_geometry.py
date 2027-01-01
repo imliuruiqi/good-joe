@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from PIL import Image
 
-from iris.core.geometry import (
+from joe.core.geometry import (
     clamp01,
     compute_thumbnail_size,
     display_pixel_to_normalized,
@@ -14,7 +14,7 @@ from iris.core.geometry import (
     pixel_to_normalized,
     pixel_to_win32_absolute,
 )
-from iris.core.types import DisplayInfo, NormalizedPoint, PixelPoint, PixelSize
+from joe.core.types import DisplayInfo, NormalizedPoint, PixelPoint, PixelSize
 
 
 def test_clamp01() -> None:

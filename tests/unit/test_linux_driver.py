@@ -1,4 +1,4 @@
-"""Unit tests for the cross-desktop LinuxDriver (`src/iris/drivers/linux.py`)."""
+"""Unit tests for the cross-desktop LinuxDriver (`src/joe/drivers/linux.py`)."""
 
 from __future__ import annotations
 
@@ -9,11 +9,11 @@ import pytest
 from PIL import Image
 from pytest_mock import MockerFixture
 
-from iris.core.config import DriverConfig
-from iris.core.errors import DriverError
-from iris.core.protocols import Driver
-from iris.core.types import DisplayInfo, NormalizedPoint, PixelPoint
-from iris.drivers import (
+from joe.core.config import DriverConfig
+from joe.core.errors import DriverError
+from joe.core.protocols import Driver
+from joe.core.types import DisplayInfo, NormalizedPoint, PixelPoint
+from joe.drivers import (
     LinuxDriver,
     create_driver,
     detect_linux_session,
@@ -148,8 +148,8 @@ async def test_linux_driver_wayland_screenshot_and_click(mocker: MockerFixture) 
 
 
 def test_create_default_driver_selects_linux(mocker: MockerFixture) -> None:
-    from iris.drivers import create_default_driver
+    from joe.drivers import create_default_driver
 
-    mocker.patch("iris.drivers.sys.platform", "linux")
+    mocker.patch("joe.drivers.sys.platform", "linux")
     drv: Any = create_default_driver()
     assert isinstance(drv, LinuxDriver)

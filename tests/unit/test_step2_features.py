@@ -9,15 +9,15 @@ import pytest
 from pytest_mock import MockerFixture
 from typer.testing import CliRunner
 
-from iris.cli.app import app
-from iris.core.config import DriverConfig, IrisConfig
-from iris.core.errors import HumanInterruptError
-from iris.core.types import NormalizedPoint, PixelPoint, PlannedAction, StepRecord
-from iris.engine.agent import AsyncAgent
-from iris.engine.primitives import AsyncPrimitives
-from iris.grounders import MolmoPointHttpGrounder, OpenAIVisionGrounder, create_grounder
-from iris.trace import LocalArtifactTracer, load_trace_events
-from iris.vision.pydantic_ai import _format_history
+from joe.cli.app import app
+from joe.core.config import DriverConfig, JoeConfig
+from joe.core.errors import HumanInterruptError
+from joe.core.types import NormalizedPoint, PixelPoint, PlannedAction, StepRecord
+from joe.engine.agent import AsyncAgent
+from joe.engine.primitives import AsyncPrimitives
+from joe.grounders import MolmoPointHttpGrounder, OpenAIVisionGrounder, create_grounder
+from joe.trace import LocalArtifactTracer, load_trace_events
+from joe.vision.pydantic_ai import _format_history
 from tests.unit.conftest import DriverFactory, GrounderFactory, VisionFactory, make_screenshot
 
 
@@ -34,7 +34,7 @@ async def test_primitives_dry_run_skips_driver_injection(
         driver=driver,
         grounder=grounder,
         tracer=tracer,
-        config=IrisConfig(dry_run=True),
+        config=JoeConfig(dry_run=True),
     )
 
     click_res = await engine.click("Submit button")
@@ -135,7 +135,7 @@ async def test_agent_aborts_on_human_mouse_takeover(
     agent = AsyncAgent(
         driver=driver,
         vision=vision,
-        config=IrisConfig(
+        config=JoeConfig(
             driver=DriverConfig(detect_human_takeover=True, takeover_threshold_px=80)
         ),
     )
@@ -164,11 +164,11 @@ async def test_agent_skips_mouse_takeover_for_touch_drivers(
 
 
 def test_create_grounder_factory_supports_molmo_and_openai() -> None:
-    molmo = create_grounder(IrisConfig(grounder_kind="molmo", molmo_url="http://localhost:8000"))
+    molmo = create_grounder(JoeConfig(grounder_kind="molmo", molmo_url="http://localhost:8000"))
     assert isinstance(molmo, MolmoPointHttpGrounder)
 
     openai = create_grounder(
-        IrisConfig(
+        JoeConfig(
             grounder_kind="openai",
             openai_grounder_url="http://localhost:8080/v1",
             openai_grounder_model="Hcompany/Holo1.5-3B",
@@ -183,11 +183,11 @@ def test_cli_doctor_supports_openai_grounder_and_android_driver(
     make_driver: DriverFactory,
 ) -> None:
     fake_driver = make_driver([make_screenshot(size=(1080, 2400))])
-    mocker.patch("iris.cli.app.create_driver", return_value=fake_driver)
-    mocker.patch("iris.cli.app.list_adb_devices", return_value=[])
+    mocker.patch("joe.cli.app.create_driver", return_value=fake_driver)
+    mocker.patch("joe.cli.app.list_adb_devices", return_value=[])
     fake_grounder = mocker.MagicMock()
     fake_grounder.health_check = mocker.AsyncMock(return_value=True)
-    mocker.patch("iris.cli.app.create_grounder", return_value=fake_grounder)
+    mocker.patch("joe.cli.app.create_grounder", return_value=fake_grounder)
 
     runner = CliRunner()
     res = runner.invoke(
