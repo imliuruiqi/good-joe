@@ -67,6 +67,14 @@ class WindowsDriver:
     - Fail-safe corner guard and UAC/elevated window detection.
     """
 
+    _config: DriverConfig
+    _user32: Any
+    _kernel32: Any
+    _advapi32: Any
+    _shcore: Any
+    _self_elevated: bool
+    _capturer: WindowsScreenCapturer
+
     def __init__(self, config: DriverConfig | None = None) -> None:
         if sys.platform != "win32":
             raise UnsupportedPlatformError(
@@ -224,6 +232,7 @@ class WindowsDriver:
 
         proc = self._kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid.value)
         if not proc:
+            assert sys.platform == "win32"
             if ctypes.get_last_error() == ERROR_ACCESS_DENIED:
                 raise ElevatedWindowError(
                     f"Target window at ({point.x}, {point.y}) belongs to protected/elevated "

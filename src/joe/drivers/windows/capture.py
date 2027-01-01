@@ -89,6 +89,7 @@ class _DxgiOutduplFrameInfo(ctypes.Structure):
 
 
 def _vtable_call(obj_ptr: ctypes.c_void_p, index: int, restype: Any, *argtypes: Any) -> Any:
+    assert sys.platform == "win32"
     vtable = ctypes.cast(obj_ptr, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
     return ctypes.WINFUNCTYPE(restype, ctypes.c_void_p, *argtypes)(vtable[index])
 
@@ -112,6 +113,21 @@ class DxgiCapturer:
     reads when the desktop is static.
     """
 
+    _output_index: int
+    _lock: threading.Lock
+    _device: ctypes.c_void_p
+    _context: ctypes.c_void_p
+    _dxgi_device: ctypes.c_void_p
+    _adapter: ctypes.c_void_p
+    _output: ctypes.c_void_p
+    _output1: ctypes.c_void_p
+    _dupl: ctypes.c_void_p
+    _staging: ctypes.c_void_p
+    _width: int
+    _height: int
+    _last_rgb: NDArray[np.uint8] | None
+    _initialized: bool
+
     def __init__(self, *, output_index: int = 0) -> None:
         if sys.platform != "win32":
             raise DxgiUnavailableError("DXGI Desktop Duplication is only supported on Windows.")
@@ -132,6 +148,7 @@ class DxgiCapturer:
         self._init_com()
 
     def _init_com(self) -> None:
+        assert sys.platform == "win32"
         try:
             d3d11 = ctypes.WinDLL("d3d11", use_last_error=True)
         except OSError as exc:

@@ -9,7 +9,7 @@ import pytest
 from pytest_mock import MockerFixture
 
 from joe.core.config import FailSafeConfig
-from joe.core.errors import DriverError, FailSafeTriggeredError
+from joe.core.errors import DriverError, FailSafeTriggeredError, UnsupportedPlatformError
 from joe.core.protocols import Driver
 from joe.core.types import DisplayInfo, PixelPoint
 from joe.drivers.base import assert_not_in_fail_safe_corner
@@ -52,10 +52,13 @@ def test_resolve_virtual_key() -> None:
         resolve_virtual_key("nonexistent_key_xyz")
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="WindowsDriver requires Windows (win32)")
 def test_windows_driver_satisfies_protocol() -> None:
-    driver = WindowsDriver()
-    assert isinstance(driver, Driver)
+    if sys.platform == "win32":
+        driver = WindowsDriver()
+        assert isinstance(driver, Driver)
+    else:
+        with pytest.raises(UnsupportedPlatformError):
+            WindowsDriver()
 
 
 def test_windows_screen_capturer_auto_falls_back_to_gdi(mocker: MockerFixture) -> None:

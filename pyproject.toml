@@ -149,6 +149,14 @@ disallow_untyped_calls = false
 module = ["joe.serving.molmo_kernels"]
 disallow_subclassing_any = false
 
+[[tool.mypy.overrides]]
+module = [
+    "joe.drivers.windows.*",
+    "joe.drivers.process",
+    "joe.machines",
+]
+warn_unreachable = false
+
 [tool.pydantic-mypy]
 init_forbid_extra = true
 init_typed = true
