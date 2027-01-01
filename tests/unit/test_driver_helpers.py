@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+
 import numpy as np
 import pytest
 from pytest_mock import MockerFixture
@@ -50,6 +52,7 @@ def test_resolve_virtual_key() -> None:
         resolve_virtual_key("nonexistent_key_xyz")
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="WindowsDriver requires Windows (win32)")
 def test_windows_driver_satisfies_protocol() -> None:
     driver = WindowsDriver()
     assert isinstance(driver, Driver)
