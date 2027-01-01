@@ -232,8 +232,7 @@ class WindowsDriver:
 
         proc = self._kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid.value)
         if not proc:
-            assert sys.platform == "win32"
-            if ctypes.get_last_error() == ERROR_ACCESS_DENIED:
+            if sys.platform == "win32" and ctypes.get_last_error() == ERROR_ACCESS_DENIED:
                 raise ElevatedWindowError(
                     f"Target window at ({point.x}, {point.y}) belongs to protected/elevated "
                     f"process PID {pid.value}. Run Joe with matching privileges to interact."
