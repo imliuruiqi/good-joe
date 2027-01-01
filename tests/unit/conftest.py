@@ -23,6 +23,19 @@ GrounderFactory = Callable[..., MagicMock]
 VisionFactory = Callable[..., MagicMock]
 
 
+@pytest.fixture(autouse=True)
+def _plain_cli_output(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Disable ANSI escape codes & narrow wrapping for deterministic Typer/Rich CLI tests."""
+    import typer.rich_utils
+
+    monkeypatch.setattr(typer.rich_utils, "FORCE_TERMINAL", False)
+    monkeypatch.delenv("FORCE_COLOR", raising=False)
+    monkeypatch.delenv("CLICOLOR_FORCE", raising=False)
+    monkeypatch.setenv("NO_COLOR", "1")
+    monkeypatch.setenv("TERM", "dumb")
+    monkeypatch.setenv("COLUMNS", "200")
+
+
 def make_screenshot(
     color: tuple[int, int, int] = (240, 240, 240),
     *,
