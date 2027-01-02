@@ -33,13 +33,13 @@ Use **Joe** as your local-first **Visual Hand-Eye & QA Executor** while you act 
 
 ### Recommended Agent Loop (When YOU Are Already a Multimodal Agent)
 1. Call `joe_display_info()` once to check driver and live capabilities.
-2. **MolmoPoint Grounder is recommended** for dense 4K desktop/game UI:
+2. **Prefer the dedicated MolmoPoint Grounder (recommended default)** — UI tasks are typically single-path and general VLM coordinate guesses miss dense/small controls:
    - If `grounder_healthy=True`: pass descriptive `target="..."` to `joe_click` / `joe_type_text` (pixel-accurate local grounding, zero extra cloud tokens).
    - If `grounder_configured=True` and `grounder_healthy=False`: MolmoPoint is not running yet. Tell the user and offer to start it (or give them the command for their GPU profile from [`references/setup.md`](references/setup.md)):
      - 16 GB+ GPU (default, fastest): `uv run joe serve-molmo -P turbo` (~11.4 GB VRAM, ~244 ms warm)
      - 8–12 GB GPU (low VRAM): `uv run joe serve-molmo -P balanced` (~7.3 GB VRAM)
      - Linux/WSL2 FP8: `uv run joe serve-molmo -P fp8` (~10.3 GB VRAM, highest precision)
-   - If the user wants zero-VRAM mode right now (or `grounder_configured=False`): take `joe_screenshot()`, estimate normalized `[0.0, 1.0]` `(x, y)`, and call `joe_click(x=..., y=...)` directly.
+   - **Fallback only** (when no GPU grounder is available or `grounder_configured=False`): take `joe_screenshot()`, estimate normalized `[0.0, 1.0]` `(x, y)`, and call `joe_click(x=..., y=...)` directly (expect lower reliability on dense UIs).
 3. Call `joe_screenshot()` before acting and after key state transitions (app launch, navigation, submit) to verify, or delegate multi-step sub-goals to `joe_act(goal, expect=..., output_fields=...)` when `vision_configured=True`.
 
 ## 3. CLI Fallback Workflow (Always Use `--json`)
@@ -63,7 +63,7 @@ uv run joe scroll -5 --target "main viewport"
 # 4. Autonomous goal with visual assertion & structured extraction
 #    Use key:type syntax (safe in PowerShell, cmd, bash, and zsh)
 uv run joe act "calculate 5 + 5 and get the answer" --extract-fields answer:int --json
-uv run joe act "Open Settings and enter Battery" --driver android --adb-port 5038 --no-grounder --expect "Battery page is visible" --json
+uv run joe act "Open Settings and enter Battery" --driver android --adb-port 5038 --expect "Battery page is visible" --json
 
 # 5. Inspect recent traces
 uv run joe trace list --json

@@ -6,7 +6,19 @@
 
 *More human than human.* Pure-vision, local-first GUI automation and visual QA framework for desktops, DirectX/Vulkan games, Android devices, and isolated VMs — usable as a Python SDK, `pytest` plugin, CLI, or 26-tool MCP v2 server.
 
-[Platforms](#platforms) · [Quick Start](#quick-start) · [MCP Server](#mcp-server) · [Local Grounding](#local-grounding) · [CLI Reference](#cli-reference) · [Documentation](#documentation)
+[Platforms](#platforms) · [Quick Start](#quick-start) · [MCP Server](#mcp-server) · [CLI Reference](#cli-reference) · [Documentation](#documentation)
+
+---
+
+## Why Dedicated Grounding by Default
+
+UI workflows usually expose a single path to complete a task. General-purpose VLMs do not ground UI coordinates reliably enough across multi-step flows — one or two missed clicks on a small button or dense menu will stall or fail the entire run.
+
+Joe is opinionated about separating **planning** from **grounding**:
+- **Planner** (`pydantic-ai`: Gemini, OpenAI, Anthropic, or local endpoints) decides *what* to do next.
+- **Grounder** (**`MolmoPoint-GUI-8B`**, hosted locally or on a LAN GPU machine) resolves *exact pixel coordinates* (**17/17 = 100%** accuracy, **6.7–7.3 px** center error on Joe's 4K benchmark).
+
+The client package stays lightweight (**zero PyTorch/CUDA dependencies**); the GPU grounder runs as a decoupled HTTP service (`joe serve-molmo`) that multiple clients, VMs, or CI runners can share.
 
 ---
 
@@ -21,10 +33,10 @@
 | `remote` | Remote 4K / Game / Sandbox Hosts | Lightweight HTTP daemon (`joe worker`, zero AI/MCP deps) |
 | `joe machine` | Hyper-V & VirtualBox VMs | Start/stop/restart, snapshots, diff/linked clones, unattended `init-windows`, concurrent `MachinePool` |
 
-### Key Capabilities
+### Core Engine
 
-- **Dual-Model Architecture**: Separates high-level planning (`pydantic-ai`: Gemini, OpenAI, Anthropic, or local endpoints) from pixel-accurate coordinate grounding (`MolmoPoint-GUI-8B` or OpenAI-compatible VLMs), protected by 2-stage ZoomIn drift detection.
-- **2-Tier Local Acceleration**: `LocalExperienceStore` (bilingual EN/CJK trajectory memory) + `VisualPatchCache` (millisecond OpenCV template matching for repeated coordinates), paired with 4K native-resolution ROI pixel diff (~4 ms).
+- **Precision & Drift Protection**: Dedicated local grounding + 2-stage `ZoomInGrounder` drift guard + 4K native-resolution ROI pixel diff (~4 ms).
+- **2-Tier Local Acceleration**: `LocalExperienceStore` (bilingual EN/CJK trajectory memory) + `VisualPatchCache` (millisecond OpenCV template matching for repeated coordinates).
 - **Visual QA & CI Testing**: Fluent `.expect(...)` assertions, Pydantic v2 `extract(..., schema=...)`, `dry_run=True` simulation, built-in `pytest` plugin (`agent` fixture, failure capture, `suite_report.html`), and `joe.testing.fake_agent` for headless CI unit tests.
 - **Safety & Observability**: Fail-safe corner, global `Esc` abort, human mouse takeover detection, `ConfirmationHook`, and 100% offline Material Design 3 HTML traces (`report.html`, `summary.md`, `joe trace view`).
 
@@ -32,9 +44,9 @@
 
 ## Quick Start
 
-### 1. Install
+### 1. Install Joe
 
-Base installation has **zero PyTorch/CUDA dependencies** and works on any CPU-only Windows or Linux machine:
+Base installation has **zero PyTorch/CUDA dependencies** and runs on any CPU-only Windows or Linux machine:
 
 ```bash
 # As a project dependency
@@ -43,12 +55,48 @@ uv add "good-joe[rdp]"              # optional: agentless RDP driver
 
 # From this repository
 uv sync
-uv run joe doctor                   # verify display capture and grounder
 ```
 
-Copy `.env.example` to `.env` to configure `JOE_VISION_MODEL` and your provider API key (needed for `act`, `see`, `expect`, `wait_for`, `extract`).
+Copy `.env.example` to `.env` to configure `JOE_VISION_MODEL`, your provider API key, and `JOE_MOLMO_URL` (defaults to `http://127.0.0.1:8000`).
 
-### 2. Python SDK & Pytest
+### 2. Start the Grounding Server (Recommended Default)
+
+Install CUDA-enabled PyTorch first (PyPI's default Windows `torch` wheel is CPU-only), then `[molmo-local]`:
+
+```bash
+# External project (pip or uv)
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+pip install "good-joe[molmo-local]"
+# Or let uv select the CUDA backend automatically:
+uv pip install --torch-backend=auto "good-joe[molmo-local]"
+
+# Inside this repository (pinned to pytorch-cu128 in pyproject.toml)
+uv sync --extra molmo-local
+
+# One-time offline pre-quantization (33 GB FP32 -> 6.6 GB, ~6 s startup)
+uv run joe quantize-molmo -m "/path/to/MolmoPoint-GUI-8B" -o "/path/to/MolmoPoint-GUI-8B-bnb4"
+```
+
+Start `joe serve-molmo` with the profile matching your GPU (pass `--host 0.0.0.0` to share one GPU box over LAN):
+
+| Profile | Best For | Peak VRAM | RTX 5080 Latency | Command |
+|---|---|---:|---:|---|
+| **`turbo`** *(default)* | 16 GB+ GPUs, lowest latency (incl. same-screen multi-query) | ~11.4 GB | **~435 ms** cold / **~244 ms** warm | `uv run joe serve-molmo -m "/path/to/MolmoPoint-GUI-8B-bnb4"` |
+| **`fast`** | 16 GB+ GPUs, single-click workflows (7.3 px center error) | ~11.4 GB | **~435 ms** | `uv run joe serve-molmo -m "/path/to/MolmoPoint-GUI-8B-bnb4" -P fast` |
+| **`balanced`** | **8–12 GB GPUs**, or sharing GPU with games/apps | **~7.3 GB** | ~506 ms | `uv run joe serve-molmo -m "/path/to/MolmoPoint-GUI-8B-bnb4" -P balanced` |
+| **`fp8`** *(Linux/WSL2)* | Dedicated Linux GPU host, highest precision (6.7 px) | ~10.3 GB | ~476 ms | `uv run joe serve-molmo -m "/path/to/MolmoPoint-GUI-8B" -P fp8 --host 0.0.0.0` |
+
+Verify display capture and grounder connectivity:
+
+```bash
+uv run joe doctor                   # or: uv run joe doctor --driver android
+```
+
+> **Fallbacks (when no Molmo GPU host is available)**:
+> - **Lightweight 2B–4B grounders**: Set `JOE_GROUNDER_KIND=openai` to connect `OpenAIVisionGrounder` to `llama-server` (GGUF), `vLLM`, or `Ollama` (`holo15`, `holo2`, `ui_venus`, `qwen_vl`). See [docs/GROUNDING_SERVING.md](docs/GROUNDING_SERVING.md).
+> - **No-grounder evaluation**: Pass `--no-grounder` to fall back to Planner direct coordinates (CPU-only, lower click reliability on dense UIs).
+
+### 3. Run via Python SDK & Pytest
 
 ```python
 from pydantic import BaseModel
@@ -92,9 +140,8 @@ Joe ships a native **MCP v2** server exposing **26 tools** for Claude Code, Anti
 - **Autonomous Loop**: `joe_act`
 
 ```bash
-# Install bundled joe-gui + joe-sdk skills and register MCP server
+# Install bundled joe-gui + joe-sdk skills and register MCP server (uses grounder by default)
 uv run joe install-agent antigravity                # or: claude | cursor | all
-uv run joe install-agent antigravity --no-grounder  # zero-GPU mode
 
 # Manual registration in Claude Code
 claude mcp add joe -- uv run --no-sync --directory /path/to/good-joe joe mcp
@@ -111,42 +158,7 @@ claude mcp add joe -- uv run --no-sync --directory /path/to/good-joe joe mcp
 }
 ```
 
-Pass `--driver android --adb-port 5038`, `--driver remote --remote-url http://<host>:8765`, `--no-grounder`, or `--dry-run` in `args` as needed. See [skills/joe-gui/SKILL.md](skills/joe-gui/SKILL.md) and [skills/joe-gui/references/setup.md](skills/joe-gui/references/setup.md) for full agent setup.
-
----
-
-## Local Grounding
-
-Dedicated local grounding (`MolmoPoint-GUI-8B`) is **essential when pairing Joe with Vision/Planner models that have weak spatial grounding**, as well as on dense 4K desktop, IDE, and game UIs. On Joe's 17-target 4K benchmark, `MolmoPoint-GUI-8B` achieves **17/17 (100%)** accuracy with **6.7–7.3 px** center error. If your Planner already predicts coordinates reliably, you can skip local GPU setup with `--no-grounder`.
-
-### Install `[molmo-local]`
-
-Install CUDA-enabled PyTorch first (PyPI's default Windows `torch` wheel is CPU-only), then the `[molmo-local]` extra:
-
-```bash
-# External project (pip or uv)
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
-pip install "good-joe[molmo-local]"
-# Or let uv select the CUDA backend automatically:
-uv pip install --torch-backend=auto "good-joe[molmo-local]"
-
-# Inside this repository (pinned to pytorch-cu128 in pyproject.toml)
-uv sync --extra molmo-local
-
-# Recommended one-time offline pre-quantization (33 GB FP32 -> 6.6 GB, ~6 s startup)
-uv run joe quantize-molmo -m "/path/to/MolmoPoint-GUI-8B" -o "/path/to/MolmoPoint-GUI-8B-bnb4"
-```
-
-### Serving Profiles (`joe serve-molmo -P <profile>`)
-
-| Profile | Best For | Peak VRAM | RTX 5080 Latency | Command |
-|---|---|---:|---:|---|
-| **`turbo`** *(default)* | 16 GB+ GPUs, lowest latency (incl. same-screen multi-query) | ~11.4 GB | **~435 ms** cold / **~244 ms** warm | `uv run joe serve-molmo -m "/path/to/MolmoPoint-GUI-8B-bnb4"` |
-| **`fast`** | 16 GB+ GPUs, single-click workflows (7.3 px center error) | ~11.4 GB | **~435 ms** | `uv run joe serve-molmo -m "/path/to/MolmoPoint-GUI-8B-bnb4" -P fast` |
-| **`balanced`** | **8–12 GB GPUs**, or sharing GPU with games/apps | **~7.3 GB** | ~506 ms | `uv run joe serve-molmo -m "/path/to/MolmoPoint-GUI-8B-bnb4" -P balanced` |
-| **`fp8`** *(Linux/WSL2)* | Dedicated Linux GPU host, highest precision (6.7 px) | ~10.3 GB | ~476 ms | `uv run joe serve-molmo -m "/path/to/MolmoPoint-GUI-8B" -P fp8 --host 0.0.0.0` |
-
-> **Alternative lightweight grounders**: Set `JOE_GROUNDER_KIND=openai` (or `--grounder-kind openai`) to use `OpenAIVisionGrounder` with `llama-server` (GGUF), `vLLM`, or `Ollama` (`holo15`, `holo2`, `ui_venus`, `qwen_vl`). See [docs/GROUNDING_SERVING.md](docs/GROUNDING_SERVING.md).
+Pass `--driver android --adb-port 5038`, `--driver remote --remote-url http://<host>:8765`, `--dry-run`, or `--no-grounder` (CPU-only fallback) in `args` as needed. See [skills/joe-gui/SKILL.md](skills/joe-gui/SKILL.md) and [skills/joe-gui/references/setup.md](skills/joe-gui/references/setup.md).
 
 ---
 
@@ -181,7 +193,7 @@ uv run joe mcp --transport stdio                        # 26-tool MCP v2 server
 |---|---|---|
 | [docs/SDK_GUIDE.md](docs/SDK_GUIDE.md) | Developers & QA | Python SDK patterns, `pytest` plugin, `joe.testing`, and [examples/](examples/) |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Developers & Agents | Layered architecture, data flows, 8 Protocols, and extension points |
-| [docs/GROUNDING_SERVING.md](docs/GROUNDING_SERVING.md) | Developers & Operators | MolmoPoint-GUI-8B profiles, quantization, CUDA setup, and OpenAI grounders |
+| [docs/GROUNDING_SERVING.md](docs/GROUNDING_SERVING.md) | Developers & Operators | MolmoPoint-GUI-8B profiles, quantization, CUDA setup, and fallback grounders |
 | [skills/joe-gui/SKILL.md](skills/joe-gui/SKILL.md) | AI Agents | Operating live desktops, games, and Android via Joe MCP / CLI |
 | [skills/joe-sdk/SKILL.md](skills/joe-sdk/SKILL.md) | AI Coding Agents | Authoring Joe Python scripts and `pytest` visual QA suites |
 | [AGENTS.md](AGENTS.md) | AI Coding Agents | Repository map, architectural invariants, quality gates, and gotchas |

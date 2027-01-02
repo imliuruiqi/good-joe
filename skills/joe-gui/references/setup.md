@@ -11,7 +11,7 @@ This guide covers adding the `joe-gui` skill and registering the **Joe MCP Serve
 Run a single command (or simply ask your agent: *"Run `uv run --directory /path/to/good-joe joe install-agent antigravity` to install Joe"*):
 
 ```bash
-# Antigravity (installs ~/.gemini/config/skills/joe-gui + merges ~/.gemini/config/mcp_config.json)
+# Antigravity (installs joe-gui & joe-sdk skills + merges ~/.gemini/config/mcp_config.json)
 uv run --directory /path/to/good-joe joe install-agent antigravity
 
 # Claude Code / Cursor / All at once
@@ -20,7 +20,7 @@ uv run --directory /path/to/good-joe joe install-agent cursor
 uv run --directory /path/to/good-joe joe install-agent all
 
 # Android ADB variant (registers separate `joe-android` MCP server)
-uv run --directory /path/to/good-joe joe install-agent antigravity --name joe-android --driver android --adb-port 5038 --no-grounder
+uv run --directory /path/to/good-joe joe install-agent antigravity --name joe-android --driver android --adb-port 5038
 ```
 
 ---
@@ -49,14 +49,14 @@ Copy-Item -Recurse -Force "/path/to/good-joe/skills/joe-gui" "$HOME\.gemini\conf
 ### Option A — Claude Code CLI
 
 ```bash
-# Windows desktop & games (default: DXGI capture + local Grounder if running)
+# Windows/Linux desktop & games (default: uses dedicated MolmoPoint Grounder)
 claude mcp add joe -- uv run --no-sync --directory /path/to/good-joe joe mcp
 
-# Zero-VRAM / no-Grounder mode (great when Claude itself reads screenshots and passes x/y)
-claude mcp add joe -- uv run --no-sync --directory /path/to/good-joe joe mcp --no-grounder
-
 # Android ADB device (add --adb-port 5038 if port 5037 is occupied on Windows)
-claude mcp add joe-android -- uv run --no-sync --directory /path/to/good-joe joe mcp --driver android --adb-port 5038 --no-grounder
+claude mcp add joe-android -- uv run --no-sync --directory /path/to/good-joe joe mcp --driver android --adb-port 5038
+
+# Fallback only (no GPU grounder; lower click precision on dense UIs)
+claude mcp add joe -- uv run --no-sync --directory /path/to/good-joe joe mcp --no-grounder
 ```
 
 ### Option B — Antigravity (`~/.gemini/config/mcp_config.json`) / Cursor / Claude Desktop
@@ -81,8 +81,9 @@ claude mcp add joe-android -- uv run --no-sync --directory /path/to/good-joe joe
 }
 ```
 
-- For **Android**, append `"--driver", "android", "--adb-port", "5038"` (and optionally `"--no-grounder"`).
+- For **Android**, append `"--driver", "android", "--adb-port", "5038"`.
 - For **safe preview mode**, append `"--dry-run"`.
+- For **CPU-only fallback** without a GPU grounder, append `"--no-grounder"` (lower click reliability on dense UIs).
 - If you want `joe_act` / `joe_see` / `joe_extract` to use a cloud Vision model outside the Joe repo `.env`, add an `"env"` block with `JOE_VISION_MODEL` and your provider API key (e.g., `GEMINI_API_KEY` or `OPENAI_API_KEY`).
 
 ---
@@ -98,16 +99,18 @@ joe doctor --json
 
 ---
 
-## 4. Recommended: Local Grounder Server (Pixel-Accurate `target="..."`)
+## 4. Dedicated Grounder Server (Recommended Default)
 
-`joe mcp` does **not** auto-start a local Grounder server (keeping the GPU model in a single shared daemon avoids MCP startup timeouts and duplicate VRAM allocation across sessions). Start it once in a separate terminal (or background daemon) before running tasks:
+UI tasks are usually single-path — a single missed click from a general VLM can fail the entire task. Hosting `MolmoPoint-GUI-8B` (locally or on a shared LAN GPU box via `--host 0.0.0.0`) is Joe's recommended default.
 
-### Option A — MolmoPoint-GUI-8B (Recommended for 4K Desktop & Games)
+`joe mcp` does **not** auto-start the Grounder server (keeping the GPU model in a single shared HTTP daemon avoids MCP startup timeouts and duplicate VRAM allocation across sessions). Start it once in a separate terminal or background service:
+
+### Option A — MolmoPoint-GUI-8B (Default & Highest Precision)
 
 Requires `uv sync --extra molmo-local` and an NVIDIA GPU. Set `JOE_MOLMO_MODEL_PATH` in `.env` (or pass `-m <path>`):
 
 ```bash
-# Optional one-time offline pre-quantization (33 GB FP32 -> 6.6 GB, ~6s startup):
+# One-time offline pre-quantization (33 GB FP32 -> 6.6 GB, ~6 s startup):
 uv run --directory /path/to/good-joe joe quantize-molmo --model-path "/path/to/MolmoPoint-GUI-8B" --out "/path/to/MolmoPoint-GUI-8B-bnb4"
 ```
 
@@ -122,9 +125,9 @@ Choose a profile (`-P`) matching your GPU VRAM:
 
 Verify it is ready: `curl http://127.0.0.1:8000/health` (or call `joe_display_info()` and check `grounder_healthy: true`).
 
-### Option B — Lightweight OpenAI-Compatible Grounders (2B–4B / GGUF / Ollama)
+### Option B — Lightweight OpenAI-Compatible Grounders (Constrained-Hardware Fallback)
 
-For smaller GPUs or existing `llama-server` / `vLLM` / `Ollama` servers, set:
+When an 8B GPU host is unavailable, connect to `llama-server` (GGUF), `vLLM`, or `Ollama` via:
 - `JOE_GROUNDER_KIND=openai`
 - `JOE_OPENAI_GROUNDER_URL=http://127.0.0.1:8080/v1`
 - `JOE_OPENAI_GROUNDER_MODEL=<model-name>`

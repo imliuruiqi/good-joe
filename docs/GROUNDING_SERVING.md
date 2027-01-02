@@ -1,8 +1,8 @@
 # Grounding Serving & Mode Selection Guide
 
-Joe decouples GUI visual grounding behind the `Grounder` protocol. A dedicated local grounder is **essential when using Vision/Planner models with weak spatial grounding** (or on dense 4K/IDE/game UIs). Built-in backends:
-1. **Local/Remote `MolmoPoint-GUI-8B` (`joe serve-molmo` + `MolmoPointHttpGrounder`)** — highest pixel-level accuracy (17/17 = 100%, 6.7–7.3 px center error on Joe's 4K benchmark).
-2. **OpenAI-Compatible Lightweight VLMs (`OpenAIVisionGrounder`)** — connects to `llama-server` (GGUF), `vLLM`, `Ollama`, or custom servers hosting `Holo1.5-3B`, `Holo2-4B`, `Holo-3.1`, `MAI-UI-2B`, `UI-Venus-1.5-2B`, or `Qwen-VL`.
+Joe is opinionated about dedicated visual grounding: UI workflows are typically single-path, so even occasional coordinate misses from general-purpose VLMs break end-to-end tasks. Behind the `Grounder` protocol, Joe supports:
+1. **`MolmoPoint-GUI-8B` (`joe serve-molmo` + `MolmoPointHttpGrounder`) — Default & Recommended**: Highest pixel-level accuracy (**17/17 = 100%**, **6.7–7.3 px** center error on Joe's 4K benchmark). Host locally or on a shared LAN GPU box (`--host 0.0.0.0`).
+2. **OpenAI-Compatible Lightweight VLMs (`OpenAIVisionGrounder`) — Constrained-Hardware Fallback**: Connects to `llama-server` (GGUF), `vLLM`, or `Ollama` hosting `Holo1.5-3B`, `Holo2-4B`, `Holo-3.1`, `MAI-UI-2B`, `UI-Venus-1.5-2B`, or `Qwen-VL` when an 8B GPU host is unavailable.
 
 ---
 
