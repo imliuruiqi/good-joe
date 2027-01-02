@@ -278,3 +278,25 @@ async def test_mcp_batch_and_window_scoped_screenshot(
     assert batch_res["total"] == 3
     assert batch_res["results"][1]["details"]["clear"] is True
     assert batch_res["results"][1]["details"]["press_enter"] is True
+
+
+def test_run_mcp_server_forwards_remote_worker_options(mocker: MockerFixture) -> None:
+    from joe.mcp_server import run_mcp_server
+
+    fake_server = mocker.MagicMock()
+    mock_create = mocker.patch("joe.mcp_server.create_mcp_server", return_value=fake_server)
+
+    run_mcp_server(
+        transport="stdio",
+        driver_kind="remote",
+        remote_url="http://127.0.0.1:8765",
+        remote_token="secret-token",
+    )
+
+    mock_create.assert_called_once()
+    kwargs = mock_create.call_args.kwargs
+    assert kwargs["driver_kind"] == "remote"
+    assert kwargs["remote_url"] == "http://127.0.0.1:8765"
+    assert kwargs["remote_token"] == "secret-token"
+    fake_server.run.assert_called_once_with(transport="stdio")
+

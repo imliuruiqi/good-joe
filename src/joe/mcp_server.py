@@ -195,6 +195,8 @@ def run_mcp_server(
         rdp_port=rdp_port,
         rdp_username=rdp_username,
         rdp_password=rdp_password,
+        remote_url=remote_url,
+        remote_token=remote_token,
         grounder_kind=grounder_kind,
         grounder_url=grounder_url,
         grounder_model=grounder_model,
