@@ -1,0 +1,27 @@
+services:
+  molmo:
+    build:
+      context: ../..
+      dockerfile: docker/molmo/Dockerfile
+    image: joe-molmo:latest
+    container_name: joe-molmo
+    restart: unless-stopped
+    ports:
+      - "${JOE_MOLMO_PORT:-8000}:8000"
+    environment:
+      JOE_MOLMO_MODEL_PATH: "${JOE_MOLMO_MODEL_PATH:-allenai/MolmoPoint-GUI-8B}"
+      JOE_MOLMO_PROFILE: "${JOE_MOLMO_PROFILE:-turbo}"
+      HF_TOKEN: "${HF_TOKEN:-}"
+    volumes:
+      - hf-cache:/cache/huggingface
+      - ${JOE_MOLMO_MODELS_DIR:-./models}:/models
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+volumes:
+  hf-cache:

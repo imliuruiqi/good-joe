@@ -95,6 +95,23 @@ All profiles run from the same `joe serve-molmo` server ([src/joe/serving/molmo.
   uv run joe serve-molmo -m "/models/MolmoPoint-GUI-8B" -P fp8 --host 0.0.0.0
   ```
 
+### Docker Compose (Linux / WSL2 / Dedicated LAN GPU Box)
+
+With Docker and the NVIDIA Container Toolkit installed, you can host `joe serve-molmo` directly using [docker/molmo/compose.yml](../docker/molmo/compose.yml):
+
+```bash
+# Start with default profile (`turbo`) on port 8000 (0.0.0.0)
+docker compose -f docker/molmo/compose.yml up -d
+
+# Low-VRAM 8–12 GB GPU override
+JOE_MOLMO_PROFILE=balanced docker compose -f docker/molmo/compose.yml up -d
+
+# Optional one-time offline pre-quantization into ./docker/molmo/models/MolmoPoint-GUI-8B-bnb4
+docker compose -f docker/molmo/compose.yml run --rm molmo \
+  quantize-molmo -m allenai/MolmoPoint-GUI-8B -o /models/MolmoPoint-GUI-8B-bnb4
+JOE_MOLMO_MODEL_PATH=/models/MolmoPoint-GUI-8B-bnb4 docker compose -f docker/molmo/compose.yml up -d
+```
+
 ---
 
 ## 4. Using Lightweight OpenAI-Compatible Grounders (`OpenAIVisionGrounder`)
