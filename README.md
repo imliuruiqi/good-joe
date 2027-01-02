@@ -1,5 +1,6 @@
 # Joe (`good-joe`)
 
+[![PyPI](https://img.shields.io/pypi/v/good-joe.svg)](https://pypi.org/project/good-joe/)
 [![CI](https://github.com/imliuruiqi/good-joe/actions/workflows/ci.yml/badge.svg)](https://github.com/imliuruiqi/good-joe/actions/workflows/ci.yml)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-green.svg)](LICENSE)
@@ -85,6 +86,12 @@ Start `joe serve-molmo` with the profile matching your GPU (pass `--host 0.0.0.0
 | **`fast`** | 16 GB+ GPUs, single-click workflows (7.3 px center error) | ~11.4 GB | **~435 ms** | `uv run joe serve-molmo -m "/path/to/MolmoPoint-GUI-8B-bnb4" -P fast` |
 | **`balanced`** | **8–12 GB GPUs**, or sharing GPU with games/apps | **~7.3 GB** | ~506 ms | `uv run joe serve-molmo -m "/path/to/MolmoPoint-GUI-8B-bnb4" -P balanced` |
 | **`fp8`** *(Linux/WSL2)* | Dedicated Linux GPU host, highest precision (6.7 px) | ~10.3 GB | ~476 ms | `uv run joe serve-molmo -m "/path/to/MolmoPoint-GUI-8B" -P fp8 --host 0.0.0.0` |
+
+On Linux / WSL2 with NVIDIA Container Toolkit, you can also run it via Docker Compose:
+
+```bash
+docker compose -f docker/molmo/compose.yml up -d
+```
 
 Verify display capture and grounder connectivity:
 

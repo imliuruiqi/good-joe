@@ -21,5 +21,5 @@
 ## P2 — Community Polish & v0.1.0 Release
 
 - [ ] **Add visual demo**: Material Design 3 Trace Viewer screenshot + 15-second GIF of 4K desktop/game automation.
-- [x] **Add community files & cross-OS CI**: Added `CONTRIBUTING.md`, `CHANGELOG.md`, `.github/ISSUE_TEMPLATE/`, `.github/PULL_REQUEST_TEMPLATE.md`, and `ubuntu-latest` + `windows-latest` CI matrix. *(Add README badges once GitHub repo URL is finalized.)*
-- [ ] **Publish `v0.1.0`**: Connect GitHub `origin`, verify `.github/workflows/ci.yml` passes on Ubuntu & Windows, tag `v0.1.0`, and publish GitHub Release.
+- [x] **Add community files & cross-OS CI**: Added `CONTRIBUTING.md`, `CHANGELOG.md`, `.github/ISSUE_TEMPLATE/`, `.github/PULL_REQUEST_TEMPLATE.md`, `ubuntu-latest` + `windows-latest` CI matrix, and README badges (PyPI, CI, Python, License).
+- [x] **Publish `v0.1.0`**: Connected GitHub `origin`, verified CI across Ubuntu & Windows, published `good-joe 0.1.0` to PyPI via Trusted Publishing (`release.yml`), and created GitHub Release `v0.1.0`.
