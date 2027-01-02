@@ -10,7 +10,7 @@ from collections.abc import Generator, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 import pytest
 
@@ -46,13 +46,14 @@ _SUITE_KEY: pytest.StashKey[_JoeSuiteState] = pytest.StashKey()
 
 def pytest_addoption(parser: pytest.Parser) -> None:
     """Register `--joe-*` CLI options on pytest."""
+    driver_choices = list(get_args(DriverKind))
     group = parser.getgroup("joe", "Joe pure-vision GUI testing options")
     group.addoption(
         "--joe-driver",
         action="store",
         default=None,
-        choices=["auto", "windows", "android"],
-        help="Override Joe driver backend (auto | windows | android).",
+        choices=driver_choices,
+        help=f"Override Joe driver backend ({' | '.join(driver_choices)}).",
     )
     group.addoption(
         "--joe-adb-serial",

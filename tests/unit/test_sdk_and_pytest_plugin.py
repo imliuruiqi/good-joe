@@ -129,3 +129,25 @@ def test_suite_report_html_and_markdown_renderers() -> None:
     md_out = _render_suite_markdown(records)
     assert "| PASS | `tests/test_a.py::test_pass`" in md_out
     assert "| FAIL | `tests/test_a.py::test_fail`" in md_out
+
+
+def test_pytest_plugin_driver_choices_match_driver_kind() -> None:
+    from typing import Any, get_args
+
+    from joe.core.config import DriverKind
+    from joe.testing.pytest_plugin import pytest_addoption
+
+    recorded: dict[str, dict[str, Any]] = {}
+
+    class _FakeGroup:
+        def addoption(self, *names: str, **kwargs: Any) -> None:
+            for name in names:
+                recorded[name] = kwargs
+
+    class _FakeParser:
+        def getgroup(self, _name: str, _description: str = "") -> _FakeGroup:
+            return _FakeGroup()
+
+    pytest_addoption(_FakeParser())  # type: ignore[arg-type]
+    assert set(recorded["--joe-driver"]["choices"]) == set(get_args(DriverKind))
+
