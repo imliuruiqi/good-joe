@@ -36,8 +36,8 @@ Use **Joe** as your local-first **Visual Hand-Eye & QA Executor** while you act 
 2. **MolmoPoint Grounder is recommended** for dense 4K desktop/game UI:
    - If `grounder_healthy=True`: pass descriptive `target="..."` to `joe_click` / `joe_type_text` (pixel-accurate local grounding, zero extra cloud tokens).
    - If `grounder_configured=True` and `grounder_healthy=False`: MolmoPoint is not running yet. Tell the user and offer to start it (or give them the command for their GPU profile from [`references/setup.md`](references/setup.md)):
-     - 8–12 GB GPU (default): `uv run joe serve-molmo -P balanced` (~7.3 GB VRAM)
-     - 16 GB+ GPU (fastest): `uv run joe serve-molmo -P turbo` (~11.4 GB VRAM, ~244 ms warm)
+     - 16 GB+ GPU (default, fastest): `uv run joe serve-molmo -P turbo` (~11.4 GB VRAM, ~244 ms warm)
+     - 8–12 GB GPU (low VRAM): `uv run joe serve-molmo -P balanced` (~7.3 GB VRAM)
      - Linux/WSL2 FP8: `uv run joe serve-molmo -P fp8` (~10.3 GB VRAM, highest precision)
    - If the user wants zero-VRAM mode right now (or `grounder_configured=False`): take `joe_screenshot()`, estimate normalized `[0.0, 1.0]` `(x, y)`, and call `joe_click(x=..., y=...)` directly.
 3. Call `joe_screenshot()` before acting and after key state transitions (app launch, navigation, submit) to verify, or delegate multi-step sub-goals to `joe_act(goal, expect=..., output_fields=...)` when `vision_configured=True`.

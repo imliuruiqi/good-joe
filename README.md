@@ -1,128 +1,103 @@
 # Joe (`good-joe`)
 
-*More human than human.* Pure-vision, local-first, cross-platform GUI hand-eye & visual QA automation framework built with Python 3.12 (`uv`), Pydantic v2, `pydantic-ai`, and MCP v2.
+[![CI](https://github.com/imliuruiqi/good-joe/actions/workflows/ci.yml/badge.svg)](https://github.com/imliuruiqi/good-joe/actions/workflows/ci.yml)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
+[![License](https://img.shields.io/badge/license-Apache--2.0-green.svg)](LICENSE)
 
-> **Positioning**: Local-first visual hand-eye & non-DOM QA engine for **Windows 4K Desktop**, **DirectX/Vulkan Games**, and **Android ADB** — usable as a Python QA SDK, CLI, or a **26-tool MCP Server** for Claude Code / Antigravity / Cursor.
+*More human than human.* Pure-vision, local-first GUI automation and visual QA framework for desktops, DirectX/Vulkan games, Android devices, and isolated VMs — usable as a Python SDK, `pytest` plugin, CLI, or 26-tool MCP v2 server.
 
-## Highlights
+[Platforms](#platforms) · [Quick Start](#quick-start) · [MCP Server](#mcp-server) · [Local Grounding](#local-grounding) · [CLI Reference](#cli-reference) · [Documentation](#documentation)
 
-- **Pure-Vision & QA Assertion Ergonomics**:
-  - Natural-language primitives (`click`, `double_click`, `right_click`, `drag`, `scroll`, `type_text`, `press`, `hold_key`, `see`, `extract`, `expect`, `wait_for`, `act`) + app/window lifecycle helpers (`launch_app`, `focus_window`, `is_process_running`, `close_process`).
-  - Built-in QA assertions: `agent.act("...", expect="Green banner visible")`, `result.expect_succeeded()`, `result.expect_changed()`, and `dry_run=True` simulation mode.
-- **High-Speed Windows 4K + Game Capture (`WindowsDriver`)**:
-  - Zero-dependency pure-`ctypes` **DXGI Desktop Duplication** (`~17.6 ms` 4K capture, supports fullscreen DirectX/Vulkan games) with automatic fallback to persistent GDI `mss`.
-  - Zero-copy `_rgb_cache` + OpenCV `resize_jpeg` (`4.2 ms`) + native-resolution 4K ROI pixel-diff (`4.0 ms`) — **6.5× faster** local visual pipeline (`284 ms -> 43 ms/step`).
-  - Per-Monitor DPI Awareness v2, 64-bit Win32 `SendInput`, Unicode/Chinese typing, UAC detection, global `Esc` / human mouse takeover interrupts, fail-safe corner, and optional Win32 click highlight overlay.
-- **Android ADB Driver (`AndroidDriver`)**:
-  - Zero extra Python dependencies: `screencap -p` (auto orientation), `tap` / long-press / `swipe` / `scroll`, ASCII & ADBKeyboard `ADB_INPUT_B64` CJK input, `keyevent` / `keycombination`, custom `--adb-port`, and zero-VRAM `--no-grounder` mode.
-- **Dual-Model Precision & 2-Tier Low-Cost Acceleration**:
-  - Separates high-level planning (`VisionProvider` via `pydantic-ai` with configurable `JOE_VISION_THINKING_BUDGET`) from specialized local GUI grounding (`MolmoPoint-GUI-8B` or `OpenAIVisionGrounder`), protected by a Planner-Grounder Drift Guard.
-  - **Tier 1 (`LocalExperienceStore`)**: bilingual EN/CJK semantic trajectory memory to skip redundant multi-step exploration.
-  - **Tier 2 (`VisualPatchCache`)**: millisecond OpenCV template matching for zero-model repeated coordinates.
-- **Observability**: Offline Material Design 3 HTML Trace Viewer (`report.html` + `summary.md` + `joe trace view`).
+---
+
+## Platforms
+
+| Driver / Layer | Target | Backend & Capabilities |
+|---|---|---|
+| `windows` | Windows 4K Desktop & DX/Vulkan Games | Pure-`ctypes` DXGI Desktop Duplication (~17.6 ms at 4K) with GDI `mss` fallback, DPI v2, 64-bit `SendInput`, Unicode/CJK input, UAC/UIPI guard |
+| `linux` | Linux Desktop | X11 (`mss` + `xdotool` + `xclip`) and Wayland (`grim` + `ydotool` + `wl-copy`) |
+| `android` | Android Devices & Emulators | Zero-dep ADB (`screencap`, tap/long-press/swipe/scroll, ADBKeyboard CJK, TCP auto-connect) |
+| `rdp` | Remote Windows VMs (agentless) | TLS + NLA RDP with UTF-16LE Unicode via `simple-rdp` (`[rdp]` extra) |
+| `remote` | Remote 4K / Game / Sandbox Hosts | Lightweight HTTP daemon (`joe worker`, zero AI/MCP deps) |
+| `joe machine` | Hyper-V & VirtualBox VMs | Start/stop/restart, snapshots, diff/linked clones, unattended `init-windows`, concurrent `MachinePool` |
+
+### Key Capabilities
+
+- **Dual-Model Architecture**: Separates high-level planning (`pydantic-ai`: Gemini, OpenAI, Anthropic, or local endpoints) from pixel-accurate coordinate grounding (`MolmoPoint-GUI-8B` or OpenAI-compatible VLMs), protected by 2-stage ZoomIn drift detection.
+- **2-Tier Local Acceleration**: `LocalExperienceStore` (bilingual EN/CJK trajectory memory) + `VisualPatchCache` (millisecond OpenCV template matching for repeated coordinates), paired with 4K native-resolution ROI pixel diff (~4 ms).
+- **Visual QA & CI Testing**: Fluent `.expect(...)` assertions, Pydantic v2 `extract(..., schema=...)`, `dry_run=True` simulation, built-in `pytest` plugin (`agent` fixture, failure capture, `suite_report.html`), and `joe.testing.fake_agent` for headless CI unit tests.
+- **Safety & Observability**: Fail-safe corner, global `Esc` abort, human mouse takeover detection, `ConfirmationHook`, and 100% offline Material Design 3 HTML traces (`report.html`, `summary.md`, `joe trace view`).
+
+---
 
 ## Quick Start
 
-### 1. Install (Zero-GPU Base Install)
+### 1. Install
 
-Base installation has **zero PyTorch/CUDA dependencies** and works on any Windows/Linux machine:
+Base installation has **zero PyTorch/CUDA dependencies** and works on any CPU-only Windows or Linux machine:
 
 ```bash
+# As a project dependency
+uv add good-joe                     # or: pip install good-joe
+uv add "good-joe[rdp]"              # optional: agentless RDP driver
+
+# From this repository
 uv sync
-uv run joe doctor                       # Verify Windows DXGI/GDI capture (or --driver android)
+uv run joe doctor                   # verify display capture and grounder
 ```
 
-- **Zero-GPU / No-Grounder MCP mode** (Claude / Antigravity / Cursor reads screenshots directly):
-  ```bash
-  uv run joe install-agent antigravity --no-grounder   # or: claude | cursor | all
-  ```
-- **Python SDK & Visual QA** (with local Grounder or any `pydantic-ai` Vision provider):
+Copy `.env.example` to `.env` to configure `JOE_VISION_MODEL` and your provider API key (needed for `act`, `see`, `expect`, `wait_for`, `extract`).
+
+### 2. Python SDK & Pytest
 
 ```python
 from pydantic import BaseModel
-import joe
+from joe import Joe
 
-joe.configure(
-    grounder="http://localhost:8000",          # Local MolmoPoint-GUI-8B server (or JOE_GROUNDER_KIND=openai)
-    vision="google:gemini-3.8-flash",          # Any pydantic-ai provider
-    cache=".joe_cache",
-    tracer=".joe_traces",
-)
+class CalcResult(BaseModel):
+    answer: int
 
-# Stateless primitives with fluent QA assertions
-joe.click("Search input box", verify_change=True).expect_succeeded().expect_changed()
-joe.type_text("你好，Joe！")
-joe.press("enter")
-joe.wait_for("Search results are visible", timeout_s=10.0)
-
-class PriceInfo(BaseModel):
-    total: float
-    currency: str
-
-info = joe.extract("Extract total price and currency", schema=PriceInfo)
-
-# Stateful Agent with Experience Memory + post-act visual assertion
-agent = joe.Agent(
-    grounder="http://localhost:8000",
-    vision="google:gemini-3.8-flash",
-    cache=".joe_cache",
-    experience=".joe_experience",
-    tracer=".joe_traces",
-)
-result = agent.act(
-    "Enter 'Joe2026' and submit the form",
-    expect="Green CONFIRMED: Joe2026 banner is visible",
-    max_steps=8,
-)
+with Joe(run_name="calc_check") as agent:
+    res = agent.act(
+        "Open Calculator and compute 256 * 128",
+        output_schema=CalcResult,
+    ).expect("Calculator displays 32,768")
+    print(res.output.answer)
 ```
 
-## Native Local MolmoPoint-GUI-8B Server (Windows & Linux)
+Joe registers a `pytest11` plugin automatically (no `conftest.py` required):
 
-Base installation has **zero PyTorch/CUDA dependencies**. To run the local GPU Molmo server (`joe serve-molmo`), install CUDA-enabled PyTorch first (following the standard `transformers` workflow) and then the `[molmo-local]` extra:
-
-- **In another project (wheel / `pip` / `uv`)**:
-  ```bash
-  # Option 1 (recommended, works with pip or uv): install PyTorch for your CUDA version from pytorch.org first
-  pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
-  pip install "good-joe[molmo-local]"
-
-  # Option 2 (uv auto-detects your GPU/CUDA driver automatically):
-  uv pip install --torch-backend=auto "good-joe[molmo-local]"
-  ```
-- **From this repository**:
-  ```bash
-  uv sync --extra molmo-local
-
-  # Recommended one-time offline pre-quantization (33 GB FP32 -> 6.6 GB, ~6s startup):
-  uv run joe quantize-molmo --model-path "/path/to/MolmoPoint-GUI-8B" --out "/path/to/MolmoPoint-GUI-8B-bnb4"
-  ```
-
-> **Windows PyTorch note**: PyPI's default Windows `torch` wheel is CPU-only (`torch.version.cuda is None`). Always install CUDA-enabled `torch` + `torchvision` from [pytorch.org](https://pytorch.org/get-started/locally/) (e.g. `cu124` / `cu126` / `cu128`) or pass `--torch-backend=auto` in `uv`. Inside this repo, `pyproject.toml` pins `pytorch-cu128` via `[tool.uv.sources]`; override with `uv sync --extra molmo-local --index https://download.pytorch.org/whl/cu124` if needed.
-
-| Profile (`-P`) | Best For | Peak VRAM | RTX 5080 Latency | Command |
-|---|---|---:|---:|---|
-| **`balanced`** *(default)* | 8–12 GB GPUs, or sharing GPU with other apps | **~7.3 GB** | ~506 ms | `uv run joe serve-molmo -m "/path/to/MolmoPoint-GUI-8B-bnb4"` |
-| **`fast`** | 16 GB+ GPUs, single-click workflows (7.3 px center) | ~11.4 GB | **~435 ms** | `uv run joe serve-molmo -m "/path/to/MolmoPoint-GUI-8B-bnb4" -P fast` |
-| **`turbo`** *(lowest latency)* | 16 GB+ GPUs, incl. same-screen multi-query | ~11.4 GB | **~435 ms** cold / **~244 ms** warm | `uv run joe serve-molmo -m "/path/to/MolmoPoint-GUI-8B-bnb4" -P turbo` |
-| **`fp8`** *(Linux/WSL2 only)* | Dedicated Linux GPU host, highest precision (6.7 px) | ~10.3 GB | ~476 ms | `uv run joe serve-molmo -m "/path/to/MolmoPoint-GUI-8B" -P fp8 --host 0.0.0.0` |
-
-> **Alternative lightweight grounders**: Set `JOE_GROUNDER_KIND=openai` (or pass `--grounder-kind openai`) to connect to `llama-server` (GGUF), `vLLM`, or `Ollama` via `OpenAIVisionGrounder` (`holo15`, `holo2`, `ui_venus`, `qwen_vl`). See [docs/GROUNDING_SERVING.md](docs/GROUNDING_SERVING.md).
-
-## MCP Server (Claude Code / Antigravity / Cursor)
-
-Joe ships a built-in **MCP v2** server exposing **26 native tools**:
-- **Observe & Assert**: `joe_display_info` (live Grounder health probe), `joe_screenshot` (supports Windows `window_title` crop), `joe_ground`, `joe_see`, `joe_expect`, `joe_wait_for`, `joe_extract`
-- **Act & Game Input**: `joe_click`, `joe_drag`, `joe_scroll`, `joe_type_text` (`clear` & `press_enter`), `joe_press`, `joe_hold_key`, `joe_wait`, `joe_batch`
-- **App Lifecycle**: `joe_launch_app`, `joe_focus_window`, `joe_process_alive`, `joe_close_app`
-- **VM / Sandbox Machines**: `joe_machine_list`, `joe_machine_start`, `joe_machine_stop`, `joe_machine_restart`, `joe_machine_snapshot`, `joe_machine_restore`
-- **Autonomous Loop**: `joe_act` (with optional `expect`, `output_fields` & `dry_run`)
+```python
+def test_calculator(agent):
+    with agent.app("calc.exe", process="CalculatorApp.exe", title="Calculator"):
+        agent.type("256*128", enter=True).expect("Calculator displays 32,768")
+```
 
 ```bash
-# One-command setup (installs joe-gui Skill + registers MCP Server automatically)
-uv run joe install-agent antigravity      # or: claude | cursor | all
+uv run pytest tests/qa/ --joe-trace=retain-on-failure
+```
 
-# Claude Code MCP one-liner
-claude mcp add joe -- uv run --no-sync --directory /path/to/joe joe mcp
+See [docs/SDK_GUIDE.md](docs/SDK_GUIDE.md) and [examples/](examples/) for stateless scripts, game smoke tests, and offline `fake_agent` unit tests.
+
+---
+
+## MCP Server
+
+Joe ships a native **MCP v2** server exposing **26 tools** for Claude Code, Antigravity, Cursor, or any MCP client:
+
+- **Observe & Assert**: `joe_display_info`, `joe_screenshot` (supports Windows `window_title` crop), `joe_ground`, `joe_see`, `joe_expect`, `joe_wait_for`, `joe_extract`
+- **Act**: `joe_click`, `joe_drag`, `joe_scroll`, `joe_type_text`, `joe_press`, `joe_hold_key`, `joe_wait`, `joe_batch`
+- **App Lifecycle**: `joe_launch_app`, `joe_focus_window`, `joe_process_alive`, `joe_close_app`
+- **VMs / Sandboxes**: `joe_machine_list`, `joe_machine_start`, `joe_machine_stop`, `joe_machine_restart`, `joe_machine_snapshot`, `joe_machine_restore`
+- **Autonomous Loop**: `joe_act`
+
+```bash
+# Install bundled joe-gui + joe-sdk skills and register MCP server
+uv run joe install-agent antigravity                # or: claude | cursor | all
+uv run joe install-agent antigravity --no-grounder  # zero-GPU mode
+
+# Manual registration in Claude Code
+claude mcp add joe -- uv run --no-sync --directory /path/to/good-joe joe mcp
 ```
 
 ```json
@@ -130,45 +105,90 @@ claude mcp add joe -- uv run --no-sync --directory /path/to/joe joe mcp
   "mcpServers": {
     "joe": {
       "command": "uv",
-      "args": ["run", "--no-sync", "--directory", "/path/to/joe", "joe", "mcp"]
+      "args": ["run", "--no-sync", "--directory", "/path/to/good-joe", "joe", "mcp"]
     }
   }
 }
 ```
 
-Pass `--driver android` (plus optional `--adb-port 5038` / `--no-grounder`) in `args` to control an Android phone/emulator over ADB, or `--dry-run` for safe simulation. For full Agent Skill installation (`Antigravity`, `Claude Code`, `Cursor`) and troubleshooting, see [skills/joe-gui/SKILL.md](skills/joe-gui/SKILL.md) and [skills/joe-gui/references/setup.md](skills/joe-gui/references/setup.md).
+Pass `--driver android --adb-port 5038`, `--driver remote --remote-url http://<host>:8765`, `--no-grounder`, or `--dry-run` in `args` as needed. See [skills/joe-gui/SKILL.md](skills/joe-gui/SKILL.md) and [skills/joe-gui/references/setup.md](skills/joe-gui/references/setup.md) for full agent setup.
+
+---
+
+## Local Grounding
+
+Dedicated local grounding (`MolmoPoint-GUI-8B`) is **essential when pairing Joe with Vision/Planner models that have weak spatial grounding**, as well as on dense 4K desktop, IDE, and game UIs. On Joe's 17-target 4K benchmark, `MolmoPoint-GUI-8B` achieves **17/17 (100%)** accuracy with **6.7–7.3 px** center error. If your Planner already predicts coordinates reliably, you can skip local GPU setup with `--no-grounder`.
+
+### Install `[molmo-local]`
+
+Install CUDA-enabled PyTorch first (PyPI's default Windows `torch` wheel is CPU-only), then the `[molmo-local]` extra:
+
+```bash
+# External project (pip or uv)
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+pip install "good-joe[molmo-local]"
+# Or let uv select the CUDA backend automatically:
+uv pip install --torch-backend=auto "good-joe[molmo-local]"
+
+# Inside this repository (pinned to pytorch-cu128 in pyproject.toml)
+uv sync --extra molmo-local
+
+# Recommended one-time offline pre-quantization (33 GB FP32 -> 6.6 GB, ~6 s startup)
+uv run joe quantize-molmo -m "/path/to/MolmoPoint-GUI-8B" -o "/path/to/MolmoPoint-GUI-8B-bnb4"
+```
+
+### Serving Profiles (`joe serve-molmo -P <profile>`)
+
+| Profile | Best For | Peak VRAM | RTX 5080 Latency | Command |
+|---|---|---:|---:|---|
+| **`turbo`** *(default)* | 16 GB+ GPUs, lowest latency (incl. same-screen multi-query) | ~11.4 GB | **~435 ms** cold / **~244 ms** warm | `uv run joe serve-molmo -m "/path/to/MolmoPoint-GUI-8B-bnb4"` |
+| **`fast`** | 16 GB+ GPUs, single-click workflows (7.3 px center error) | ~11.4 GB | **~435 ms** | `uv run joe serve-molmo -m "/path/to/MolmoPoint-GUI-8B-bnb4" -P fast` |
+| **`balanced`** | **8–12 GB GPUs**, or sharing GPU with games/apps | **~7.3 GB** | ~506 ms | `uv run joe serve-molmo -m "/path/to/MolmoPoint-GUI-8B-bnb4" -P balanced` |
+| **`fp8`** *(Linux/WSL2)* | Dedicated Linux GPU host, highest precision (6.7 px) | ~10.3 GB | ~476 ms | `uv run joe serve-molmo -m "/path/to/MolmoPoint-GUI-8B" -P fp8 --host 0.0.0.0` |
+
+> **Alternative lightweight grounders**: Set `JOE_GROUNDER_KIND=openai` (or `--grounder-kind openai`) to use `OpenAIVisionGrounder` with `llama-server` (GGUF), `vLLM`, or `Ollama` (`holo15`, `holo2`, `ui_venus`, `qwen_vl`). See [docs/GROUNDING_SERVING.md](docs/GROUNDING_SERVING.md).
+
+---
 
 ## CLI Reference
 
 ```bash
-uv run joe doctor                                       # Check Windows DXGI/GDI + Grounder
-uv run joe doctor --driver android                      # Check Android ADB devices + Grounder
-uv run joe screenshot --out screen.png                  # Capture desktop (or --driver android)
-uv run joe ground "the red SUBMIT button"               # Ground coordinates without clicking
+# Diagnostics & primitives
+uv run joe doctor                                       # Windows/Linux desktop + grounder
+uv run joe doctor --driver android                      # Android ADB + grounder
+uv run joe screenshot --out screen.png                  # Capture screen
+uv run joe ground "the red SUBMIT button"               # Locate without clicking
 uv run joe click "the red SUBMIT button" --verify-change --cache-dir .joe_cache
-uv run joe type "你好Joe" --target "Name input field"
+uv run joe type "你好Joe" --target "Name input field" --clear --enter
 uv run joe press "ctrl+s"                               # Or "back" / "home" on Android
-uv run joe act "calculate 5 + 5 and get the answer" --extract-fields answer:int --json
-uv run joe act "Open Settings and open Battery" --driver android --adb-port 5038 --expect "Battery page visible" --json
-uv run joe trace list && uv run joe trace view         # Open offline Material Design 3 viewer
-uv run joe mcp --transport stdio                        # Start 26-tool MCP v2 server
+
+# Autonomous execution
+uv run joe act "calculate 5 + 5" --extract-fields answer:int --json
+uv run joe act "Open Settings and Battery" --driver android --expect "Battery page visible" --json
+
+# Isolated VMs, remote worker, traces & MCP
+uv run joe machine list                                 # Hyper-V / VirtualBox VMs
+uv run joe worker --port 8765 --token secret            # Expose local driver over HTTP
+uv run joe trace list && uv run joe trace view          # Offline Material Design 3 viewer
+uv run joe mcp --transport stdio                        # 26-tool MCP v2 server
 ```
+
+---
 
 ## Documentation
 
 | Document | Audience | Purpose |
 |---|---|---|
-| [docs/SDK_GUIDE.md](docs/SDK_GUIDE.md) | Humans & QA Engineers | Python SDK cookbook, `pytest` fixtures, `joe.testing` mocks, and [examples/](examples/) |
-| [AGENTS.md](AGENTS.md) | AI Coding Agents | Repository map, invariants, quality gates, and environment gotchas |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Humans & Agents | Layered architecture, Mermaid data flows, 7 Protocols, and extension guide |
-| [docs/GROUNDING_SERVING.md](docs/GROUNDING_SERVING.md) | Humans & Agents | MolmoPoint-GUI-8B serving modes, quantization, and OpenAI grounders |
-| [docs/ROADMAP.md](docs/ROADMAP.md) | Humans & Agents | Completed milestones, benchmarks, and upcoming priorities |
-| [skills/joe-gui/SKILL.md](skills/joe-gui/SKILL.md) | External AI Agents | Operating Windows desktop, games, and Android via Joe MCP / CLI |
-| [SECURITY.md](SECURITY.md) & [CONTRIBUTING.md](CONTRIBUTING.md) | Community | Safety guardrails, vulnerability reporting, and contribution workflow |
+| [docs/SDK_GUIDE.md](docs/SDK_GUIDE.md) | Developers & QA | Python SDK patterns, `pytest` plugin, `joe.testing`, and [examples/](examples/) |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Developers & Agents | Layered architecture, data flows, 8 Protocols, and extension points |
+| [docs/GROUNDING_SERVING.md](docs/GROUNDING_SERVING.md) | Developers & Operators | MolmoPoint-GUI-8B profiles, quantization, CUDA setup, and OpenAI grounders |
+| [skills/joe-gui/SKILL.md](skills/joe-gui/SKILL.md) | AI Agents | Operating live desktops, games, and Android via Joe MCP / CLI |
+| [skills/joe-sdk/SKILL.md](skills/joe-sdk/SKILL.md) | AI Coding Agents | Authoring Joe Python scripts and `pytest` visual QA suites |
+| [AGENTS.md](AGENTS.md) | AI Coding Agents | Repository map, architectural invariants, quality gates, and gotchas |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | Contributors | Completed milestones, benchmarks, and upcoming work |
+| [SECURITY.md](SECURITY.md) & [CONTRIBUTING.md](CONTRIBUTING.md) | Community | Safety boundaries, vulnerability disclosure, and contribution workflow |
 
-## License
-
-Licensed under the [Apache License 2.0](LICENSE).
+---
 
 ## Development & Quality Gates
 
@@ -177,5 +197,15 @@ uv sync
 uv run ruff check .
 uv run mypy src tests
 uv run pytest -m "not integration" -q
+
+# Opt-in live desktop / model integration tests
 uv run pytest -m integration -v -s
+
+# Trace Viewer UI (only when editing trace-ui/)
+npm --prefix trace-ui run check
+npm --prefix trace-ui run build
 ```
+
+## License
+
+Licensed under the [Apache License 2.0](LICENSE).

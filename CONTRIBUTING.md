@@ -8,7 +8,7 @@ Joe uses Python 3.12+ and [`uv`](https://docs.astral.sh/uv/).
 
 ```bash
 git clone <your-fork-url>
-cd joe
+cd good-joe
 uv sync
 ```
 
@@ -35,7 +35,7 @@ uv run pytest -m integration -v -s
 Please review [AGENTS.md](AGENTS.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) before making structural changes. In particular:
 
 1. **Normalized Coordinates Everywhere**: Internal APIs, `Driver`, `Grounder`, `ActionCache`, and `TraceEvent` strictly use `[0.0, 1.0]` normalized coordinates (`NormalizedPoint` / `NormalizedBox`). Only `Driver` implementations convert to physical pixels.
-2. **Protocol Decoupling**: Depend on `joe.core.protocols.*` (`Driver`, `Grounder`, `VisionProvider`, `ActionCache`, `ExperienceStore`, `Tracer`, `ConfirmationHook`) rather than concrete implementations.
+2. **Protocol Decoupling**: Depend on `joe.core.protocols.*` (`Driver`, `MachineProvider`, `Grounder`, `VisionProvider`, `ActionCache`, `ExperienceStore`, `Tracer`, `ConfirmationHook`) rather than concrete implementations.
 3. **Strict Typing & Formatting**: `mypy --strict` + `pydantic.mypy` and `ruff` (100-char line length) are enforced in CI.
 4. **Never Commit Local State**: Do not commit `.env`, `.joe_cache/`, `.joe_experience/`, or `.joe_traces/`.
 

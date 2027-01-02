@@ -11,7 +11,7 @@ flowchart TB
     subgraph Entrypoints["Entrypoints (Humans & External AI Agents)"]
         SDK["Python SDK (Joe / Agent / AsyncAgent)"]
         CLI["Typer CLI (joe ...)"]
-        MCP["MCP v2 Server (19 native tools)"]
+        MCP["MCP v2 Server (26 native tools)"]
     end
 
     subgraph Engine["Execution Engine (src/joe/engine/)"]
@@ -29,9 +29,11 @@ flowchart TB
 
     subgraph Platform["Drivers & Observability"]
         Win["WindowsDriver (DXGI / GDI + SendInput + DPI v2)"]
+        Lin["LinuxDriver (X11 / Wayland)"]
         Rdp["RDPDriver (Agentless TLS+NLA + UTF-16LE Unicode)"]
+        Rem["RemoteWorkerDriver (joe worker HTTP)"]
         And["AndroidDriver (ADB screencap + tap/swipe + ADBKeyboard)"]
-        Mach["MachineProvider (Hyper-V start/stop/snapshot/diff-clone)"]
+        Mach["MachineProvider (Hyper-V / VirtualBox + MachinePool)"]
         Proc["Process/Window Lifecycle (launch_app, focus_window, close_process)"]
         Trace["Tracer (Offline Material Design 3 HTML + Markdown Viewer)"]
     end
@@ -40,7 +42,7 @@ flowchart TB
     CLI --> SDK
     MCP --> Prims & Agent & Proc & Mach
     Agent --> Prims & Mem & Vision & Exp
-    Prims --> Grounder & Win & Rdp & And & Trace
+    Prims --> Grounder & Win & Lin & Rdp & Rem & And & Trace
     Grounder --> VCache
 ```
 

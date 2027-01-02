@@ -1,7 +1,7 @@
 # Grounding Serving & Mode Selection Guide
 
-Joe decouples GUI visual grounding behind the `Grounder` protocol, supporting both:
-1. **Local/Remote `MolmoPoint-GUI-8B` (`joe serve-molmo` + `MolmoPointHttpGrounder`)** — highest pixel-level accuracy on dense 4K / dark-mode IDE interfaces (17/17 = 100% on Joe's benchmark).
+Joe decouples GUI visual grounding behind the `Grounder` protocol. A dedicated local grounder is **essential when using Vision/Planner models with weak spatial grounding** (or on dense 4K/IDE/game UIs). Built-in backends:
+1. **Local/Remote `MolmoPoint-GUI-8B` (`joe serve-molmo` + `MolmoPointHttpGrounder`)** — highest pixel-level accuracy (17/17 = 100%, 6.7–7.3 px center error on Joe's 4K benchmark).
 2. **OpenAI-Compatible Lightweight VLMs (`OpenAIVisionGrounder`)** — connects to `llama-server` (GGUF), `vLLM`, `Ollama`, or custom servers hosting `Holo1.5-3B`, `Holo2-4B`, `Holo-3.1`, `MAI-UI-2B`, `UI-Venus-1.5-2B`, or `Qwen-VL`.
 
 ---
@@ -44,9 +44,9 @@ uv run joe quantize-molmo \
 
 All profiles run from the same `joe serve-molmo` server ([src/joe/serving/molmo.py](../src/joe/serving/molmo.py)) and include our verified zero-loss baseline optimizations (explicit `torch.bfloat16`, `float32_attention=False`, pre-fused `Molmo2Embedding` + `ExtendedLmHead`, `NoMorePointsStoppingCriteria` early stopping, and `max_crops=6`). Individual low-level flags (`--cpu-offload`, `--max-crops`, `--compile`, etc.) remain available under `Advanced Overrides` if you need to override a single parameter.
 
-| Dimension | `balanced` *(default)* | `fast` | `turbo` *(lowest latency)* | `fp8` *(Linux/WSL2 only)* |
+| Dimension | `balanced` | `fast` | `turbo` *(default)* | `fp8` *(Linux/WSL2 only)* |
 |---|---|---|---|---|
-| **CLI Flag** | *(default)* | `-P fast` | `-P turbo` | `-P fp8` |
+| **CLI Flag** | `-P balanced` | `-P fast` | *(default)* / `-P turbo` | `-P fp8` |
 | **OS Support** | Windows & Linux | Windows & Linux (**no Triton**) | Windows & Linux (**no Triton**) | **Linux / WSL2 only** (Triton + `torchao`) |
 | **Enabled Extras** | bnb4 + BF16 + fused + early-stop | + `dual_path_int4` | + `dual_path_int4` + `kv_prefix_cache` | `torchao-fp8` + `torch.compile` |
 | **Peak VRAM** | **~7.3 GB** | ~11.4 GB | ~11.4 GB | ~10.3 GB |
@@ -56,10 +56,10 @@ All profiles run from the same `joe serve-molmo` server ([src/joe/serving/molmo.
 
 ### How Each Optimization Works
 
-- **① Low-VRAM Standard (Default)**:
+- **① Low-VRAM Standard (`-P balanced`)**:
   - Runs 4-bit NF4 (`bitsandbytes`) on the 36 LLM blocks while keeping `vit`, `connector`, `build_vit_embedding`, `point_predictor`, and `lm_head` in BF16.
   - Pre-fuses `Molmo2Embedding` and `ExtendedLmHead` at load time (eliminating ~2.5 GB/token redundant GPU `torch.cat` copies) and stops decoding right at `no_more_points_token_id` (~9 tokens instead of 25–35).
-- **② 16GB+ DualPath Turbo (`--dual-path-int4`, optional `--kv-prefix-cache`)**:
+- **② 16GB+ DualPath Turbo (`-P fast` / `-P turbo` default)**:
   - `--dual-path-int4` packs the 144 LLM linear layers into PyTorch's native CUDA TinyGEMM INT4 format (`aten._weight_int4pack_mm`) in ~0.95 s on startup (0 extra disk space, +~3.5 GB VRAM). At runtime, long visual prefills (`M > 16`) use `bnb4` cuBLAS GEMM (~1.05 ms/layer) while decode steps (`M <= 16`) route to TinyGEMM (~0.022 ms/layer, 2.4x faster than `bnb4`).
   - `--kv-prefix-cache` places the image before the prompt text so repeated queries on the **same screenshot** share 989/998 prefix tokens, resetting the KV cache in O(1) via `kv_cache.crop(prefix_len)` after each call (~244 ms warm latency).
 - **③ Advanced Linux/WSL2 Hosting (`--compile`, optional `--quant-backend torchao-fp8`)**:
@@ -72,18 +72,18 @@ All profiles run from the same `joe serve-molmo` server ([src/joe/serving/molmo.
 ## 3. Which Profile Should You Choose?
 
 - **8 GB – 12 GB GPU, or sharing a 16 GB GPU with games / IDEs / other local models**
-  → Use **`balanced`** *(default, ~7.3 GB VRAM, ~506 ms)*:
+  → Pass **`-P balanced`** *(~7.3 GB VRAM, ~506 ms)*:
   ```bash
-  uv run joe serve-molmo -m "/path/to/MolmoPoint-GUI-8B-bnb4"
+  uv run joe serve-molmo -m "/path/to/MolmoPoint-GUI-8B-bnb4" -P balanced
   ```
 - **16 GB+ GPU on Windows or Linux (recommended daily driver)**
+  - Multi-element inspection / retries on the same screenshot (lowest latency) → **`turbo`** *(default, ~435 ms cold / ~244 ms warm)*:
+    ```bash
+    uv run joe serve-molmo -m "/path/to/MolmoPoint-GUI-8B-bnb4"
+    ```
   - Single-click workflows (screen changes after every click) → **`fast`** *(~435 ms, 7.3 px center accuracy)*:
     ```bash
     uv run joe serve-molmo -m "/path/to/MolmoPoint-GUI-8B-bnb4" -P fast
-    ```
-  - Multi-element inspection / retries on the same screenshot (lowest latency) → **`turbo`** *(~435 ms cold / ~244 ms warm)*:
-    ```bash
-    uv run joe serve-molmo -m "/path/to/MolmoPoint-GUI-8B-bnb4" -P turbo
     ```
 - **Dedicated Linux/WSL2 GPU server or maximum FP8 precision**
   → Use **`fp8`** (or `-P turbo --compile`) and bind `--host 0.0.0.0` (Windows Joe clients connect via `JOE_MOLMO_URL=http://<linux-ip>:8000`):

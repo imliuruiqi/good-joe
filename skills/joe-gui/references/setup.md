@@ -2,25 +2,25 @@
 
 This guide covers adding the `joe-gui` skill and registering the **Joe MCP Server** in **Antigravity**, **Claude Code**, **Cursor**, or any MCP-compatible client.
 
-> Replace `/path/to/joe` below with the actual path to your local Joe repository (or omit `--directory` if you installed globally via `uv tool install`).
+> Replace `/path/to/good-joe` below with the actual path to your local Joe repository (or omit `--directory` if you installed globally via `uv tool install`).
 
 ---
 
 ## 0. One-Command / One-Sentence Install (Fastest)
 
-Run a single command (or simply ask your agent: *"Run `uv run --directory /path/to/joe joe install-agent antigravity` to install Joe"*):
+Run a single command (or simply ask your agent: *"Run `uv run --directory /path/to/good-joe joe install-agent antigravity` to install Joe"*):
 
 ```bash
 # Antigravity (installs ~/.gemini/config/skills/joe-gui + merges ~/.gemini/config/mcp_config.json)
-uv run --directory /path/to/joe joe install-agent antigravity
+uv run --directory /path/to/good-joe joe install-agent antigravity
 
 # Claude Code / Cursor / All at once
-uv run --directory /path/to/joe joe install-agent claude
-uv run --directory /path/to/joe joe install-agent cursor
-uv run --directory /path/to/joe joe install-agent all
+uv run --directory /path/to/good-joe joe install-agent claude
+uv run --directory /path/to/good-joe joe install-agent cursor
+uv run --directory /path/to/good-joe joe install-agent all
 
 # Android ADB variant (registers separate `joe-android` MCP server)
-uv run --directory /path/to/joe joe install-agent antigravity --name joe-android --driver android --adb-port 5038 --no-grounder
+uv run --directory /path/to/good-joe joe install-agent antigravity --name joe-android --driver android --adb-port 5038 --no-grounder
 ```
 
 ---
@@ -39,7 +39,7 @@ PowerShell example (Antigravity global skill):
 
 ```powershell
 New-Item -ItemType Directory -Force "$HOME\.gemini\config\skills" | Out-Null
-Copy-Item -Recurse -Force "/path/to/joe/skills/joe-gui" "$HOME\.gemini\config\skills\joe-gui"
+Copy-Item -Recurse -Force "/path/to/good-joe/skills/joe-gui" "$HOME\.gemini\config\skills\joe-gui"
 ```
 
 ---
@@ -50,13 +50,13 @@ Copy-Item -Recurse -Force "/path/to/joe/skills/joe-gui" "$HOME\.gemini\config\sk
 
 ```bash
 # Windows desktop & games (default: DXGI capture + local Grounder if running)
-claude mcp add joe -- uv run --no-sync --directory /path/to/joe joe mcp
+claude mcp add joe -- uv run --no-sync --directory /path/to/good-joe joe mcp
 
 # Zero-VRAM / no-Grounder mode (great when Claude itself reads screenshots and passes x/y)
-claude mcp add joe -- uv run --no-sync --directory /path/to/joe joe mcp --no-grounder
+claude mcp add joe -- uv run --no-sync --directory /path/to/good-joe joe mcp --no-grounder
 
 # Android ADB device (add --adb-port 5038 if port 5037 is occupied on Windows)
-claude mcp add joe-android -- uv run --no-sync --directory /path/to/joe joe mcp --driver android --adb-port 5038 --no-grounder
+claude mcp add joe-android -- uv run --no-sync --directory /path/to/good-joe joe mcp --driver android --adb-port 5038 --no-grounder
 ```
 
 ### Option B — Antigravity (`~/.gemini/config/mcp_config.json`) / Cursor / Claude Desktop
@@ -70,7 +70,7 @@ claude mcp add joe-android -- uv run --no-sync --directory /path/to/joe joe mcp 
         "run",
         "--no-sync",
         "--directory",
-        "/path/to/joe",
+        "/path/to/good-joe",
         "joe",
         "mcp",
         "--transport",
@@ -92,7 +92,7 @@ claude mcp add joe-android -- uv run --no-sync --directory /path/to/joe joe mcp 
 To run `joe ...` from any directory without `--directory`:
 
 ```bash
-uv tool install -e /path/to/joe
+uv tool install -e /path/to/good-joe
 joe doctor --json
 ```
 
@@ -108,17 +108,17 @@ Requires `uv sync --extra molmo-local` and an NVIDIA GPU. Set `JOE_MOLMO_MODEL_P
 
 ```bash
 # Optional one-time offline pre-quantization (33 GB FP32 -> 6.6 GB, ~6s startup):
-uv run --directory /path/to/joe joe quantize-molmo --model-path "/path/to/MolmoPoint-GUI-8B" --out "/path/to/MolmoPoint-GUI-8B-bnb4"
+uv run --directory /path/to/good-joe joe quantize-molmo --model-path "/path/to/MolmoPoint-GUI-8B" --out "/path/to/MolmoPoint-GUI-8B-bnb4"
 ```
 
 Choose a profile (`-P`) matching your GPU VRAM:
 
 | Profile (`-P`) | Best For | Peak VRAM | RTX 5080 Latency | Command |
 |---|---|---:|---:|---|
-| **`balanced`** *(default)* | 8–12 GB GPUs, or sharing GPU with games/apps | **~7.3 GB** | ~506 ms | `uv run --directory /path/to/joe joe serve-molmo -P balanced` |
-| **`fast`** | 16 GB+ GPUs, single-click workflows (7.3 px center) | ~11.4 GB | **~435 ms** | `uv run --directory /path/to/joe joe serve-molmo -P fast` |
-| **`turbo`** | 16 GB+ GPUs, fastest repeated queries on same screen | ~11.4 GB | **~435 ms** cold / **~244 ms** warm | `uv run --directory /path/to/joe joe serve-molmo -P turbo` |
-| **`fp8`** *(Linux/WSL2 only)* | Dedicated Linux GPU host, highest precision (6.7 px) | ~10.3 GB | ~476 ms | `uv run --directory /path/to/joe joe serve-molmo -P fp8 --host 0.0.0.0` |
+| **`turbo`** *(default)* | 16 GB+ GPUs, fastest repeated queries on same screen | ~11.4 GB | **~435 ms** cold / **~244 ms** warm | `uv run --directory /path/to/good-joe joe serve-molmo -P turbo` |
+| **`fast`** | 16 GB+ GPUs, single-click workflows (7.3 px center) | ~11.4 GB | **~435 ms** | `uv run --directory /path/to/good-joe joe serve-molmo -P fast` |
+| **`balanced`** | 8–12 GB GPUs, or sharing GPU with games/apps | **~7.3 GB** | ~506 ms | `uv run --directory /path/to/good-joe joe serve-molmo -P balanced` |
+| **`fp8`** *(Linux/WSL2 only)* | Dedicated Linux GPU host, highest precision (6.7 px) | ~10.3 GB | ~476 ms | `uv run --directory /path/to/good-joe joe serve-molmo -P fp8 --host 0.0.0.0` |
 
 Verify it is ready: `curl http://127.0.0.1:8000/health` (or call `joe_display_info()` and check `grounder_healthy: true`).
 
@@ -126,9 +126,9 @@ Verify it is ready: `curl http://127.0.0.1:8000/health` (or call `joe_display_in
 
 For smaller GPUs or existing `llama-server` / `vLLM` / `Ollama` servers, set:
 - `JOE_GROUNDER_KIND=openai`
-- `JOE_GROUNDER_URL=http://127.0.0.1:8080/v1`
-- `JOE_GROUNDER_MODEL=<model-name>`
-- `JOE_GROUNDER_PRESET=holo15 | holo2 | ui_venus | qwen_vl`
+- `JOE_OPENAI_GROUNDER_URL=http://127.0.0.1:8080/v1`
+- `JOE_OPENAI_GROUNDER_MODEL=<model-name>`
+- `JOE_OPENAI_GROUNDER_PRESET=holo15 | holo2 | ui_venus | qwen_vl`
 
 Or pass `--grounder-kind openai --grounder-preset holo2 --grounder-url http://127.0.0.1:8080/v1` to `joe mcp` / `joe act`.
 
