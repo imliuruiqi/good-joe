@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.0] - 2027-01-02
+
 ### Added
 - **Pure-Vision GUI Engine & SDK**: Unified `Agent` / `Joe` SDK (`click`, `double_click`, `right_click`, `drag`, `scroll`, `type_text`, `press`, `hold_key`, `see`, `extract`, `expect`, `wait_for`, `act`), fluent `.expect(...)` / `expect_succeeded()` / `expect_changed()` assertions, `joe.testing.fake_agent` mocks, and built-in `pytest` plugin (`agent` / `joe_agent` fixtures, failure capture, and `suite_report.html`).
 - **Cross-Platform & Remote Drivers**:
@@ -17,3 +19,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Dual-Model Grounding & 2-Tier Acceleration**: Local `MolmoPoint-GUI-8B` server (`turbo` default / `fast` / `balanced` / `fp8` profiles + offline 4-bit pre-quantization), `OpenAIVisionGrounder` (`holo15`, `holo2`, `ui_venus`, `qwen_vl`), `ZoomInGrounder` + Drift Guard, `LocalExperienceStore`, and `VisualPatchCache`.
 - **MCP v2 Server & CLI**: 26 native MCP tools (including `joe_batch`, window screenshot crop, app lifecycle, and VM/sandbox management), Typer + Rich CLI, and one-command `joe install-agent` (installs `joe-gui` + `joe-sdk` skills and registers MCP) for Antigravity, Claude Code, and Cursor.
 - **Offline Trace Viewer**: Material Design 3 HTML report (`report.html`), `summary.md`, and `joe trace view`.
+
+[Unreleased]: https://github.com/imliuruiqi/good-joe/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/imliuruiqi/good-joe/releases/tag/v0.1.0

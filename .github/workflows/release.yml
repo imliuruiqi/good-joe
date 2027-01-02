@@ -1,0 +1,100 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Sync dependencies
+        run: uv sync --frozen
+
+      - name: Verify tag matches package version
+        shell: bash
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          PYPROJECT_VERSION="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          MODULE_VERSION="$(uv run --no-sync python -c 'import joe; print(joe.__version__)')"
+          if [[ "$TAG_VERSION" != "$PYPROJECT_VERSION" || "$TAG_VERSION" != "$MODULE_VERSION" ]]; then
+            echo "Version mismatch: tag=$TAG_VERSION pyproject=$PYPROJECT_VERSION module=$MODULE_VERSION" >&2
+            exit 1
+          fi
+          echo "Verified release version: $TAG_VERSION"
+
+      - name: Lint (ruff)
+        run: uv run --no-sync ruff check .
+
+      - name: Type check (mypy --strict)
+        run: uv run --no-sync mypy src tests
+
+      - name: Unit tests (pytest)
+        run: uv run --no-sync pytest -m "not integration" -q
+
+      - name: Build wheel and sdist
+        run: uv build --clear
+
+      - name: Verify clean wheel and sdist install
+        run: uv run --no-project --python 3.12 python scripts/verify_dist.py --skip-live-desktop
+
+      - name: Upload distribution artifacts
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: release-dist
+          path: dist/
+
+  publish-pypi:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/good-joe
+    permissions:
+      id-token: write
+    steps:
+      - name: Download distribution artifacts
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: release-dist
+          path: dist/
+
+      - name: Publish to PyPI (Trusted Publishing)
+        uses: pypa/gh-action-pypi-publish@v1.14.3
+
+  github-release:
+    needs: [build, publish-pypi]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download distribution artifacts
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: release-dist
+          path: dist/
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes \
+            --verify-tag
